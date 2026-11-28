@@ -10,10 +10,12 @@ use App\Models\News;
 use App\Models\Pages;
 use App\Models\Advertisements;
 use App\Models\Achievement;
+use App\Http\Controllers\Frontend\DigitalMediaController;
 //use App\Models\Categories;
 // use App\Models\Videos;
 // use App\Models\Photos;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
 use Mcamara\LaravelLocalization\Facades\LaravelLocalization;
 
 class HomepageController extends Controller {
@@ -54,6 +56,15 @@ class HomepageController extends Controller {
 
         $ads = new Advertisements();
         parent::$data['ads_banner'] = $ads->getActiveAdvertisementsByType(1);
+
+        parent::$data['digital_media_featured'] = [];
+        try {
+            if (Schema::hasTable('media_items')) {
+                parent::$data['digital_media_featured'] = DigitalMediaController::featuredByType(3);
+            }
+        } catch (\Throwable $e) {
+            parent::$data['digital_media_featured'] = [];
+        }
 
         return view('frontend.home.view', parent::$data);
     }

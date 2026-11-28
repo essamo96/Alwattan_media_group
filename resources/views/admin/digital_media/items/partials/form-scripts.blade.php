@@ -1,0 +1,101 @@
+<script src="https://cdn.jsdelivr.net/npm/resumablejs@1.1.0/resumable.min.js"></script>
+<script>
+(function () {
+    // Ensure Metronic LFM pickers are bound (also after switching tabs)
+    function bindFileManagers() {
+        if (window.AdminMedia && typeof AdminMedia.initFileManagers === 'function') {
+            AdminMedia.initFileManagers();
+        }
+    }
+    bindFileManagers();
+    $('a[data-bs-toggle="tab"]').on('shown.bs.tab', bindFileManagers);
+
+    function toggleSource() {
+        var source = $('input[name="source_type"]:checked').val();
+        if (source === 'external') {
+            $('#source_external').removeClass('d-none');
+            $('#source_upload').addClass('d-none');
+        } else {
+            $('#source_external').addClass('d-none');
+            $('#source_upload').removeClass('d-none');
+        }
+    }
+    $('input[name="source_type"]').on('change', toggleSource);
+    toggleSource();
+
+    var browseBtn = document.getElementById('resumable-browse');
+    var dropZone = document.getElementById('resumable-drop');
+    if (!browseBtn || typeof Resumable === 'undefined') {
+        return;
+    }
+
+    var r = new Resumable({
+        target: "{{ route('digital_media.upload') }}",
+        query: { _token: $('meta[name="csrf-token"]').attr('content') },
+        fileType: {!! json_encode(config('digital_media.allowed_extensions')) !!},
+        chunkSize: 2 * 1024 * 1024,
+        simultaneousUploads: 3,
+        testChunks: true,
+        throttleProgressCallbacks: 1,
+        maxFiles: 1,
+        headers: {
+            'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content'),
+            'X-Requested-With': 'XMLHttpRequest'
+        }
+    });
+
+    if (!r.support) {
+        $('#upload-unsupported').removeClass('d-none');
+        return;
+    }
+
+    r.assignBrowse(browseBtn);
+    if (dropZone) {
+        r.assignDrop(dropZone);
+    }
+
+    r.on('fileAdded', function (file) {
+        $('#upload-filename').text(file.fileName);
+        $('#upload-progress-wrap').removeClass('d-none');
+        $('#upload-progress-bar').css('width', '0%').attr('aria-valuenow', 0);
+        $('#upload-progress-text').text('0%');
+        r.upload();
+    });
+
+    r.on('fileProgress', function (file) {
+        var pct = Math.floor(file.progress() * 100);
+        $('#upload-progress-bar').css('width', pct + '%').attr('aria-valuenow', pct);
+        $('#upload-progress-text').text(pct + '%');
+    });
+
+    r.on('fileSuccess', function (file, message) {
+        var res = {};
+        try { res = JSON.parse(message); } catch (e) {}
+        if (res.path) {
+            $('#raw_file_path').val(res.path);
+            $('#upload-status').removeClass('text-danger').addClass('text-success')
+                .text('تم الرفع بنجاح — سيتم التشفير بعد الحفظ');
+            toastr.success('تم رفع الملف بنجاح');
+        } else {
+            $('#upload-status').removeClass('text-success').addClass('text-danger')
+                .text(res.message || 'فشل حفظ الملف');
+        }
+    });
+
+    r.on('fileError', function (file, message) {
+        $('#upload-status').removeClass('text-success').addClass('text-danger')
+            .text('خطأ في الرفع — سيتم إعادة المحاولة تلقائياً عند عودة الاتصال');
+        toastr.error('خطأ في رفع الملف');
+    });
+
+    // Auto-retry on reconnect
+    window.addEventListener('online', function () {
+        if (r.isUploading()) return;
+        var files = r.files;
+        if (files.length && !files[0].isComplete()) {
+            toastr.info('تمت استعادة الاتصال — استئناف الرفع');
+            r.upload();
+        }
+    });
+})();
+</script>

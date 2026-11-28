@@ -95,6 +95,7 @@
                         <li class="mainmenu-item"><a href="<?= $active_menu != 'home' ? url('/') . '/' : '' ?>#section-about">@lang('site.about-us')<span></span></a></li>
                         <li class="mainmenu-item"><a href="<?= $active_menu != 'home' ? url('/') . '/' : '' ?>#section-services">@lang('site.our-services')<span></span></a></li>
                         <li class="mainmenu-item"><a href="<?= $active_menu != 'home' ? url('/') . '/' : '' ?>#section-schedule">@lang('site.blog')<span></span></a></li>
+                        <li class="mainmenu-item"><a href="{{ route('digital_media.public') }}">@lang('site.digital_media')<span></span></a></li>
                         <li class="mainmenu-item"><a href="<?= $active_menu != 'home' ? url('/') . '/' : '' ?>#section-partners">@lang('site.partners')<span></span></a></li>
                         <li class="mainmenu-item"><a href="<?= $active_menu != 'home' ? url('/') . '/' : '' ?>#section-contact">@lang('site.contact')<span></span></a></li>
                     @endif
@@ -105,10 +106,43 @@
                         <ul id="menu-more-list"></ul>
                     </li>
                     <?php if (trans('site.lang') == 'ar') { ?>
-                        <li><a hreflang="en" title="English" href="{{ LaravelLocalization::getLocalizedURL('en') }}">En<span></span></a></li>
+                        <li class="menu-lang"><a hreflang="en" title="English" href="{{ LaravelLocalization::getLocalizedURL('en') }}">En<span></span></a></li>
                     <?php } else { ?>
-                        <li><a hreflang="ar" title="Arabic" href="{{ LaravelLocalization::getLocalizedURL('ar') }}">AR<span></span></a></li>
+                        <li class="menu-lang"><a hreflang="ar" title="Arabic" href="{{ LaravelLocalization::getLocalizedURL('ar') }}">AR<span></span></a></li>
                     <?php } ?>
+
+                    {{-- Member auth. Deliberately not a .mainmenu-item: nav-priority.js must never fold it into «More». --}}
+                    @php($portalMember = auth('member')->user())
+                    @if($portalMember)
+                        @php($portalUnread = $portalMember->isApproved() ? $portalMember->unreadNotifications()->count() : 0)
+                        <li class="has-children menu-auth menu-auth--member">
+                            <a href="{{ route('portal.dashboard') }}" class="menu-auth__profile" title="@lang('site.my_portal')">
+                                <i class="menu-auth__avatar" aria-hidden="true">{{ mb_strtoupper(mb_substr(trim($portalMember->name), 0, 1)) }}<b class="menu-auth__unread js-member-unread{{ $portalUnread > 0 ? '' : ' d-none' }}">{{ $portalUnread > 99 ? '99+' : $portalUnread }}</b></i>
+                                <bdi class="menu-auth__name">{{ \Illuminate\Support\Str::before(trim($portalMember->name), ' ') ?: $portalMember->name }}</bdi>
+                                <span></span>
+                            </a>
+                            <ul>
+                                <li class="menu-auth__meta" aria-hidden="true">
+                                    <strong>{{ $portalMember->name }}</strong>
+                                    <small>{{ $portalMember->email }}</small>
+                                </li>
+                                <li><a href="{{ route('portal.dashboard') }}"><i class="fa fa-th-large" aria-hidden="true"></i>@lang('site.my_portal')</a></li>
+                                <li><a href="{{ route('portal.favorites') }}"><i class="fa fa-heart-o" aria-hidden="true"></i>@lang('site.my_favorites')</a></li>
+                                <li><a href="{{ route('portal.notifications') }}"><i class="fa fa-bell-o" aria-hidden="true"></i>@lang('site.notifications')<b class="menu-auth__count js-member-unread{{ $portalUnread > 0 ? '' : ' d-none' }}">{{ $portalUnread > 99 ? '99+' : $portalUnread }}</b></a></li>
+                                <li><a href="{{ route('portal.saves') }}"><i class="fa fa-bookmark-o" aria-hidden="true"></i>@lang('site.my_saves')</a></li>
+                                <li class="menu-auth__logout"><a href="{{ route('portal.logout') }}"><i class="fa fa-sign-out" aria-hidden="true"></i>@lang('site.logout')</a></li>
+                            </ul>
+                        </li>
+                    @else
+                        <li class="menu-auth menu-auth--guest">
+                            <a href="{{ route('portal.login') }}" class="menu-auth__btn menu-auth__btn--ghost" title="@lang('site.login')">
+                                <i class="fa fa-sign-in" aria-hidden="true"></i><em class="menu-auth__label">@lang('site.login')</em>
+                            </a>
+                            <a href="{{ route('portal.register') }}" class="menu-auth__btn menu-auth__btn--primary">
+                                <em class="menu-auth__label">@lang('site.join_now')</em>
+                            </a>
+                        </li>
+                    @endif
                 </ul>
                 <!-- mainmenu close -->
             </div>

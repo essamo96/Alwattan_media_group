@@ -44,6 +44,13 @@ class SyncPermissionsSeeder extends Seeder
         'sms' => 'الرسائل النصية',
         'gallery' => 'معرض الصور',
         'achievements' => 'الانجازات',
+        'digital_media_categories' => 'تصنيفات الإعلام الرقمي',
+        'digital_media_tags' => 'وسوم الإعلام الرقمي',
+        'digital_media_items' => 'وسائط الإعلام الرقمي',
+        'membership_requests' => 'طلبات العضوية',
+        'media_purchase_requests' => 'طلبات شراء المحتوى',
+        'media_activities' => 'تفاعلات الإعلام الرقمي',
+        'mail_settings' => 'إعدادات البريد الإلكتروني',
     ];
 
     public function run()

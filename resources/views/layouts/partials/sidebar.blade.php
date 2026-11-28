@@ -220,6 +220,42 @@
                 </div>
                 @endif
 
+                @if(auth()->user()->can('admin.digital_media_categories.view') || auth()->user()->can('admin.digital_media_tags.view') || auth()->user()->can('admin.digital_media_items.view'))
+                <div data-kt-menu-trigger="click" class="menu-item menu-accordion {{ in_array($active_menu, ['digital_media_categories', 'digital_media_tags', 'digital_media_items']) ? 'here show' : '' }}">
+                    <span class="menu-link">
+                        <span class="menu-icon"><i class="ki-duotone ki-youtube fs-2"><span class="path1"></span><span class="path2"></span></i></span>
+                        <span class="menu-title">{{ __('الإعلام الرقمي') }}</span>
+                        <span class="menu-arrow"></span>
+                    </span>
+                    <div class="menu-sub menu-sub-accordion">
+                        @can('admin.digital_media_items.view')
+                        <div class="menu-item">
+                            <a class="menu-link {{ $active_menu == 'digital_media_items' ? 'active' : '' }}" href="{{ route('digital_media.items.view') }}">
+                                <span class="menu-bullet"><span class="bullet bullet-dot"></span></span>
+                                <span class="menu-title">{{ __('الوسائط') }}</span>
+                            </a>
+                        </div>
+                        @endcan
+                        @can('admin.digital_media_categories.view')
+                        <div class="menu-item">
+                            <a class="menu-link {{ $active_menu == 'digital_media_categories' ? 'active' : '' }}" href="{{ route('digital_media.categories.view') }}">
+                                <span class="menu-bullet"><span class="bullet bullet-dot"></span></span>
+                                <span class="menu-title">{{ __('التصنيفات') }}</span>
+                            </a>
+                        </div>
+                        @endcan
+                        @can('admin.digital_media_tags.view')
+                        <div class="menu-item">
+                            <a class="menu-link {{ $active_menu == 'digital_media_tags' ? 'active' : '' }}" href="{{ route('digital_media.tags.view') }}">
+                                <span class="menu-bullet"><span class="bullet bullet-dot"></span></span>
+                                <span class="menu-title">{{ __('الوسوم') }}</span>
+                            </a>
+                        </div>
+                        @endcan
+                    </div>
+                </div>
+                @endif
+
                 @if(auth()->user()->can('admin.achievements.view'))
                 <div class="menu-item">
                     <a class="menu-link {{ $active_menu == 'achievements' ? 'active' : '' }}" href="{{ route('achievements.view') }}">
@@ -243,6 +279,46 @@
                     <a class="menu-link {{ $active_menu == 'faq' ? 'active' : '' }}" href="{{ route('faq.view') }}">
                         <span class="menu-icon"><i class="ki-duotone ki-question-2 fs-2"><span class="path1"></span><span class="path2"></span></i></span>
                         <span class="menu-title">{{ __('الاسئلة الشائعة') }}</span>
+                    </a>
+                </div>
+                @endcan
+
+                @if(auth()->user()->can('admin.membership_requests.view'))
+                <div class="menu-item">
+                    <a class="menu-link {{ $active_menu == 'membership_requests' ? 'active' : '' }}" href="{{ route('membership_requests.view') }}">
+                        <span class="menu-icon"><i class="ki-duotone ki-profile-user fs-2"><span class="path1"></span><span class="path2"></span><span class="path3"></span><span class="path4"></span></i></span>
+                        <span class="menu-title">{{ __('طلبات العضوية') }}</span>
+                        <span id="sidebar_membership_badge" class="badge badge-danger ms-2 {{ ($membership_pending_count ?? 0) > 0 ? '' : 'd-none' }}">{{ $membership_pending_count ?? 0 }}</span>
+                    </a>
+                </div>
+                @endif
+
+                @if(auth()->user()->can('admin.media_purchase_requests.view'))
+                <div class="menu-item">
+                    <a class="menu-link {{ $active_menu == 'media_purchase_requests' ? 'active' : '' }}" href="{{ route('media_purchase_requests.view') }}">
+                        <span class="menu-icon"><i class="ki-duotone ki-handcart fs-2"></i></span>
+                        <span class="menu-title">{{ __('طلبات شراء المحتوى') }}</span>
+                        <span id="sidebar_purchase_badge" class="badge badge-danger ms-2 {{ ($media_purchase_open_count ?? 0) > 0 ? '' : 'd-none' }}">{{ $media_purchase_open_count ?? 0 }}</span>
+                    </a>
+                </div>
+                @endif
+
+                @if(auth()->user()->can('admin.media_activities.view'))
+                <div class="menu-item">
+                    <a class="menu-link {{ $active_menu == 'media_activities' ? 'active' : '' }}" href="{{ route('media_activities.view') }}">
+                        <span class="menu-icon"><i class="ki-duotone ki-messages fs-2"><span class="path1"></span><span class="path2"></span><span class="path3"></span><span class="path4"></span><span class="path5"></span></i></span>
+                        <span class="menu-title">{{ __('تفاعلات الأعضاء') }}</span>
+                        @php($maTotal = $media_activity_counts['total'] ?? 0)
+                        <span id="sidebar_activity_badge" class="badge badge-primary ms-2 {{ $maTotal > 0 ? '' : 'd-none' }}">{{ $maTotal }}</span>
+                    </a>
+                </div>
+                @endif
+
+                @can('admin.mail_settings.view')
+                <div class="menu-item">
+                    <a class="menu-link {{ $active_menu == 'mail_settings' ? 'active' : '' }}" href="{{ route('mail_settings.view') }}">
+                        <span class="menu-icon"><i class="ki-duotone ki-sms fs-2"><span class="path1"></span><span class="path2"></span></i></span>
+                        <span class="menu-title">{{ __('إعدادات البريد الإلكتروني') }}</span>
                     </a>
                 </div>
                 @endcan

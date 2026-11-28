@@ -25,5 +25,6 @@ class DatabaseSeeder extends Seeder
         $this->call(HomeSlidesSeeder::class);
         $this->call(SocialsSeeder::class);
         $this->call(NewsViewsSeeder::class);
+        $this->call(DigitalMediaCategoriesSeeder::class);
     }
 }

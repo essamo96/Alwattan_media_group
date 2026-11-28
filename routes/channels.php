@@ -22,3 +22,9 @@ Broadcast::channel('App.User.{id}', function ($user, $id) {
 Broadcast::channel('admin-notifications', function ($user) {
     return auth('admin')->check();
 });
+
+// Portal member private channel (likes, replies, request status)
+Broadcast::channel('member.{id}', function ($user, $id) {
+    $member = auth('member')->user();
+    return $member && (int) $member->id === (int) $id && $member->isApproved();
+});

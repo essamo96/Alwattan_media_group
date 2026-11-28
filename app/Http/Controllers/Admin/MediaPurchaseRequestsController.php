@@ -1,0 +1,100 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Models\MediaPurchaseRequest;
+use App\Services\MemberNotifier;
+use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Validator;
+use Yajra\DataTables\Facades\DataTables;
+
+class MediaPurchaseRequestsController extends AdminController
+{
+    const NOT_FOUND = 'عذراً، لا يمكن العثور على البيانات';
+
+    public function __construct()
+    {
+        parent::__construct();
+        parent::$data['active_menu'] = 'media_purchase_requests';
+    }
+
+    public function getIndex()
+    {
+        return view('admin.media_purchase_requests.view', parent::$data);
+    }
+
+    public function getList(Request $request)
+    {
+        $rows = (new MediaPurchaseRequest())->getSearch($request->get('status'));
+
+        $datatable = DataTables::of($rows);
+        $datatable->editColumn('member', fn ($r) => e(optional($r->member)->name ?: '—'));
+        $datatable->editColumn('media', fn ($r) => e(optional($r->mediaItem)->title_ar ?: '—'));
+        $datatable->editColumn('status', function ($r) {
+            return view('admin.media_purchase_requests.parts.status', ['status' => $r->status])->render();
+        });
+        $datatable->addColumn('actions', function ($r) {
+            return view('admin.media_purchase_requests.parts.actions', ['id' => $r->id, 'status' => $r->status])->render();
+        });
+        $datatable->rawColumns(['status', 'actions']);
+        return $datatable->make(true);
+    }
+
+    public function postStatus(Request $request)
+    {
+        try {
+            $id = Crypt::decrypt($request->get('id'));
+        } catch (DecryptException $e) {
+            return response()->json(['status' => 'error', 'message' => 'Error Decode']);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'status' => 'required|in:new,in_review,approved,rejected',
+            'admin_note' => 'nullable|string|max:1000',
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['status' => 'error', 'message' => $validator->errors()->first()]);
+        }
+
+        $row = MediaPurchaseRequest::with('member')->find($id);
+        if (!$row) {
+            return response()->json(['status' => 'error', 'message' => self::NOT_FOUND]);
+        }
+
+        $row->update([
+            'status' => $request->get('status'),
+            'admin_note' => $request->get('admin_note'),
+            'reviewed_by' => auth('admin')->id(),
+            'reviewed_at' => now(),
+        ]);
+
+        if ($row->member) {
+            $labels = [
+                'approved' => ['ar' => 'تمت الموافقة على طلب الشراء', 'en' => 'Purchase request approved'],
+                'rejected' => ['ar' => 'تم رفض طلب الشراء', 'en' => 'Purchase request rejected'],
+                'in_review' => ['ar' => 'طلب الشراء قيد المراجعة', 'en' => 'Purchase request in review'],
+                'new' => ['ar' => 'تم تحديث طلب الشراء', 'en' => 'Purchase request updated'],
+            ];
+            $label = $labels[$row->status];
+            $url = route('portal.purchases');
+
+            MemberNotifier::send(
+                $row->member,
+                'purchase_' . $row->status,
+                $label['ar'],
+                $label['en'],
+                $row->admin_note ?: $label['ar'],
+                $row->admin_note ?: $label['en'],
+                $url
+            );
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'تم تحديث حالة الطلب',
+            'open_count' => MediaPurchaseRequest::openCount(),
+        ]);
+    }
+}

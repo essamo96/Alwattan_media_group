@@ -25,3 +25,4 @@
 <script src="{{ asset_v('assets/front/js/countdown-custom.js') }}"></script>
 <script src="{{ asset_v('assets/front/js/nav-priority.js') }}"></script>
 <script src="{{ asset_v('assets/front/js/menu-dropdown.js') }}"></script>
+@include('portal.partials.realtime-scripts')

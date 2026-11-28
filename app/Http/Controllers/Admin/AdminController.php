@@ -8,6 +8,10 @@ use Illuminate\Foundation\Validation\ValidatesRequests;
 use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use App\Models\Contact;
 use App\Models\CourseRegistration;
+use App\Models\MediaActivity;
+use App\Models\MediaPurchaseRequest;
+use App\Models\Member;
+use Illuminate\Support\Facades\Schema;
 
 class AdminController extends BaseController
 {
@@ -41,5 +45,29 @@ class AdminController extends BaseController
             ->orderBy('id', 'desc')
             ->take(5)
             ->get();
+
+        self::$data['membership_pending_count'] = 0;
+        self::$data['media_purchase_open_count'] = 0;
+        self::$data['media_activity_counts'] = ['total' => 0, 'comments' => 0, 'favorites' => 0, 'saves' => 0, 'likes' => 0];
+        self::$data['latest_media_activities'] = [];
+        try {
+            if (Schema::hasTable('media_activities')) {
+                self::$data['media_activity_counts'] = MediaActivity::unreadCounts();
+                self::$data['latest_media_activities'] = MediaActivity::with(['member', 'mediaItem'])
+                    ->orderByDesc('id')
+                    ->take(12)
+                    ->get()
+                    ->map(fn ($a) => $a->toFeedArray())
+                    ->all();
+            }
+            if (Schema::hasTable('members')) {
+                self::$data['membership_pending_count'] = Member::pendingCount();
+            }
+            if (Schema::hasTable('media_purchase_requests')) {
+                self::$data['media_purchase_open_count'] = MediaPurchaseRequest::openCount();
+            }
+        } catch (\Throwable $e) {
+            // tables may not exist yet during migrate
+        }
     }
 }

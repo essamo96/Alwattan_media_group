@@ -14,12 +14,9 @@ class BroadcastServiceProvider extends ServiceProvider
      */
     public function boot()
     {
-        // The app's default auth guard is "teacher" (config/auth.php), and the
-        // admin panel authenticates on the "admin" guard (auth:admin). Pusher's
-        // private-channel auth POSTs to /broadcasting/auth, so that route must
-        // run under the "admin" guard (session + auth:admin) for
-        // auth('admin')->check() in routes/channels.php to succeed.
-        Broadcast::routes(['middleware' => ['web', 'auth:admin']]);
+        // Default app guard is "teacher"; admin panel uses "admin", portal uses
+        // "member". Private channel auth must accept either active session.
+        Broadcast::routes(['middleware' => ['web', \App\Http\Middleware\AuthenticateBroadcast::class]]);
 
         require base_path('routes/channels.php');
     }

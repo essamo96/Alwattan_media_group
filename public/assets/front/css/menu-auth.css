@@ -1,0 +1,340 @@
+/* ==========================================================================
+   أزرار عضوية البوابة في الناف بار: «تسجيل الدخول» (حدود) + «انضم الآن» (مملوء)،
+   أو زر الملف الشخصي للعضو المسجّل مع قائمة منسدلة (تستخدم نظام menu-dropdown).
+   كل القواعد مقيّدة بـ .menu-auth / .menu-lang حتى لا تمس بقية عناصر القائمة.
+   ========================================================================== */
+
+header #mainmenu > li.menu-lang > a::after,
+header #mainmenu li.menu-auth a::after {
+    display: none !important;
+}
+
+html[dir] header #mainmenu li.menu-auth,
+html[dir] header #mainmenu li.menu-auth a {
+    letter-spacing: 0;
+    text-transform: none;
+}
+
+html[dir] header #mainmenu .menu-auth em.menu-auth__label {
+    font-style: normal;
+}
+
+/* ---------- الأزرار (كل الأحجام) ---------- */
+html[dir] header #mainmenu .menu-auth a.menu-auth__btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 40px;
+    padding: 0 18px;
+    border: 1.5px solid transparent;
+    border-radius: 10px;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1;
+    white-space: nowrap;
+    text-align: center;
+    color: #fff;
+    background: transparent;
+    transition: background-color .2s ease, border-color .2s ease, color .2s ease,
+                transform .2s ease, box-shadow .2s ease;
+}
+html[dir] header #mainmenu .menu-auth a.menu-auth__btn i.fa {
+    font-size: 15px;
+    line-height: 1;
+}
+
+html[dir] header #mainmenu .menu-auth a.menu-auth__btn--ghost {
+    border-color: rgba(255, 255, 255, .5);
+}
+html[dir] header #mainmenu .menu-auth a.menu-auth__btn--ghost:hover {
+    border-color: #fff;
+    background: rgba(255, 255, 255, .1);
+}
+
+html[dir] header #mainmenu .menu-auth a.menu-auth__btn--primary {
+    background: linear-gradient(135deg, var(--secondary-color, #0077ff) 0%, #005fd1 100%);
+    box-shadow: 0 6px 18px -6px rgba(0, 119, 255, .7);
+}
+html[dir] header #mainmenu .menu-auth a.menu-auth__btn--primary:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 12px 26px -8px rgba(0, 119, 255, .85);
+}
+html[dir] header #mainmenu .menu-auth a.menu-auth__btn:active {
+    transform: translateY(0);
+}
+html[dir] header #mainmenu .menu-auth a.menu-auth__btn:focus-visible,
+html[dir] header #mainmenu .menu-auth a.menu-auth__profile:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 3px;
+}
+
+/* ---------- زر الملف الشخصي (كل الأحجام) ---------- */
+html[dir] header #mainmenu .menu-auth i.menu-auth__avatar {
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 auto;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, var(--secondary-color, #0077ff), var(--primary-color-1, #213478));
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, .25);
+    color: #fff;
+    font-style: normal;
+    font-size: 14px;
+    font-weight: 800;
+    line-height: 1;
+}
+/* unread notifications: badge on the avatar + count pill in the dropdown */
+html[dir] header #mainmenu .menu-auth i.menu-auth__avatar {
+    position: relative;
+}
+html[dir] header #mainmenu .menu-auth b.menu-auth__unread {
+    position: absolute;
+    top: -5px;
+    inset-inline-end: -6px;
+    min-width: 17px;
+    height: 17px;
+    padding: 0 4px;
+    border-radius: 999px;
+    background: #f1416c;
+    box-shadow: 0 0 0 2px #213478;
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 17px;
+    text-align: center;
+}
+html[dir] header #mainmenu .menu-auth b.menu-auth__count {
+    margin-inline-start: auto;
+    min-width: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: #f1416c;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 19px;
+    text-align: center;
+}
+html[dir] header #mainmenu .menu-auth .js-member-unread.d-none {
+    display: none !important;
+}
+html[dir] header #mainmenu .menu-auth .js-member-unread.is-bump {
+    animation: menuAuthBump .5s cubic-bezier(.2, .7, .2, 1.4);
+}
+@keyframes menuAuthBump {
+    0% { transform: scale(.6); }
+    60% { transform: scale(1.2); }
+    100% { transform: scale(1); }
+}
+
+html[dir] header #mainmenu .menu-auth bdi.menu-auth__name {
+    max-width: 120px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 14px;
+    font-weight: 700;
+}
+
+/* رأس القائمة: اسم العضو وبريده */
+html[dir] header #mainmenu li.menu-auth li.menu-auth__meta {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 8px 14px 12px;
+    margin-bottom: 6px;
+    border-bottom: 1px solid rgba(255, 255, 255, .1);
+    line-height: 1.4;
+}
+html[dir] header #mainmenu li.menu-auth__meta strong {
+    color: #fff;
+    font-size: 14px;
+    font-weight: 700;
+}
+html[dir] header #mainmenu li.menu-auth__meta small {
+    color: #9fb0cf;
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    unicode-bidi: plaintext;
+    text-align: start;
+}
+html[dir] header #mainmenu li.menu-auth li > a > i.fa {
+    width: 16px;
+    text-align: center;
+    color: #7cc4ff;
+}
+
+html[dir] header #mainmenu li.menu-auth li.menu-auth__logout {
+    margin-top: 6px;
+    padding-top: 6px;
+    border-top: 1px solid rgba(255, 255, 255, .1);
+}
+html[dir] header #mainmenu li.menu-auth li.menu-auth__logout > a,
+html[dir] header #mainmenu li.menu-auth li.menu-auth__logout > a > i.fa {
+    color: #ff9d9d;
+}
+html[dir] header #mainmenu li.menu-auth li.menu-auth__logout > a:hover {
+    background: rgba(255, 99, 99, .12);
+    color: #ffc2c2;
+}
+
+/* ==========================================================================
+   سطح المكتب
+   ========================================================================== */
+@media (min-width: 993px) {
+    /* المسافة padding لا margin: nav-priority.js يقيس العرض بـ offsetWidth الذي يتجاهل الـ margin */
+    html[dir] header #mainmenu > li.menu-auth {
+        display: flex;
+        align-items: center;
+        align-self: stretch;
+        gap: 10px;
+        padding-inline-start: 36px;
+    }
+    /* خط فاصل رفيع بين روابط القائمة وأزرار العضوية */
+    html[dir] header #mainmenu > li.menu-auth::before {
+        content: "";
+        position: absolute;
+        inset-inline-start: 18px;
+        top: 50%;
+        width: 1px;
+        height: 26px;
+        transform: translateY(-50%);
+        background: rgba(255, 255, 255, .22);
+    }
+
+    html[dir] header #mainmenu > li.menu-auth > a.menu-auth__profile {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        height: 42px;
+        padding: 0;
+        padding-inline: 5px 12px;
+        border: 1px solid rgba(255, 255, 255, .2);
+        border-radius: 999px;
+        background: rgba(255, 255, 255, .08);
+        line-height: 1;
+        transition: background-color .2s ease, border-color .2s ease;
+    }
+    html[dir] header #mainmenu > li.menu-auth > a.menu-auth__profile > span::after {
+        margin-inline-start: 0;
+    }
+    html[dir] header #mainmenu > li.menu-auth.is-open > a.menu-auth__profile,
+    html[dir] header #mainmenu > li.menu-auth > a.menu-auth__profile:hover {
+        background: rgba(255, 255, 255, .14);
+        border-color: rgba(255, 255, 255, .35);
+    }
+
+    /* اللوحة تُحاذى لطرف الزر (آخر عنصر في الصف) فلا تخرج من الشاشة */
+    html[dir="ltr"] header #mainmenu > li.menu-auth > ul {
+        left: auto;
+        right: 0;
+    }
+    html[dir="rtl"] header #mainmenu > li.menu-auth > ul {
+        right: auto;
+        left: 0;
+    }
+    html[dir] header #mainmenu > li.menu-auth > ul::before {
+        inset-inline-start: auto;
+        inset-inline-end: 22px;
+    }
+}
+
+/* شاشات سطح المكتب الضيقة: «تسجيل الدخول» أيقونة فقط، واسم العضو مخفي، لإفساح مكان للروابط */
+@media (min-width: 993px) and (max-width: 1199px) {
+    html[dir] header #mainmenu > li.menu-auth {
+        padding-inline-start: 22px;
+        gap: 8px;
+    }
+    html[dir] header #mainmenu > li.menu-auth::before {
+        inset-inline-start: 10px;
+    }
+    html[dir] header #mainmenu .menu-auth a.menu-auth__btn {
+        padding: 0 14px;
+    }
+    html[dir] header #mainmenu .menu-auth a.menu-auth__btn--ghost {
+        width: 40px;
+        padding: 0;
+    }
+    html[dir] header #mainmenu .menu-auth a.menu-auth__btn--ghost em.menu-auth__label,
+    html[dir] header #mainmenu .menu-auth bdi.menu-auth__name {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+    }
+}
+
+/* ==========================================================================
+   الجوال / التابلت: داخل درج القائمة
+   ========================================================================== */
+@media (max-width: 992px) {
+    html[dir] header #mainmenu > li.menu-auth--guest {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        padding: 18px 0 6px;
+        border-bottom: 0;
+    }
+    html[dir] header #mainmenu > li.menu-auth--guest > a.menu-auth__btn {
+        width: 100%;
+        height: 46px;
+        padding: 0 14px !important;
+        text-align: center;
+    }
+    html[dir] header #mainmenu > li.menu-auth--guest > a.menu-auth__btn--ghost:hover {
+        background: rgba(255, 255, 255, .1) !important;
+    }
+    html[dir] header #mainmenu > li.menu-auth--guest > a.menu-auth__btn--primary:hover {
+        background: linear-gradient(135deg, var(--secondary-color, #0077ff) 0%, #005fd1 100%) !important;
+        transform: none;
+    }
+
+    html[dir] header #mainmenu > li.menu-auth--member > a.menu-auth__profile {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        padding-top: 14px !important;
+        padding-bottom: 14px !important;
+    }
+    html[dir] header #mainmenu > li.menu-auth--member > a.menu-auth__profile:hover {
+        background: transparent !important;
+    }
+    html[dir] header #mainmenu .menu-auth i.menu-auth__avatar {
+        width: 36px;
+        height: 36px;
+    }
+    html[dir] header #mainmenu .menu-auth bdi.menu-auth__name {
+        max-width: none;
+        font-size: 15px;
+    }
+    html[dir] header #mainmenu li.menu-auth li.menu-auth__meta {
+        display: none;
+    }
+    html[dir] header #mainmenu li.menu-auth li.menu-auth__logout {
+        margin-top: 0;
+        padding-top: 0;
+        border-top: 0;
+    }
+    html[dir] header #mainmenu li.menu-auth li > a {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    html[dir] header #mainmenu .menu-auth a.menu-auth__btn,
+    html[dir] header #mainmenu .menu-auth a.menu-auth__profile {
+        transition: none;
+    }
+    html[dir] header #mainmenu .menu-auth a.menu-auth__btn--primary:hover {
+        transform: none;
+    }
+}

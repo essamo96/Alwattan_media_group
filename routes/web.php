@@ -25,12 +25,63 @@ Route::group(
         Route::post('news/info', ['as' => 'news.info', 'uses' => 'NewsController@postNews']);
         Route::get('course-registration', ['as' => 'course_registration.view', 'uses' => 'CourseRegistrationController@getIndex']);
         Route::post('course-registration', ['as' => 'course_registration.register', 'uses' => 'CourseRegistrationController@postRegister']);
+
+        // Digital Media — public website
+        Route::get('digital-media', ['as' => 'digital_media.public', 'uses' => 'Frontend\DigitalMediaController@index']);
+        Route::get('digital-media/{id}', ['as' => 'digital_media.show', 'uses' => 'Frontend\DigitalMediaController@show'])->where('id', '[0-9]+');
+        Route::post('digital-media/{id}/comment', ['as' => 'digital_media.comment', 'uses' => 'Frontend\DigitalMediaController@comments'])->where('id', '[0-9]+');
+        Route::post('digital-media/comments/{id}/like', ['as' => 'digital_media.comment.like', 'uses' => 'Frontend\DigitalMediaController@likeComment'])->where('id', '[0-9]+');
+        Route::post('digital-media/{id}/favorite', ['as' => 'digital_media.favorite', 'uses' => 'Frontend\DigitalMediaController@toggleFavorite'])->where('id', '[0-9]+');
+        Route::post('digital-media/{id}/save', ['as' => 'digital_media.save', 'uses' => 'Frontend\DigitalMediaController@toggleSave'])->where('id', '[0-9]+');
+        Route::post('digital-media/{id}/purchase', ['as' => 'digital_media.purchase', 'uses' => 'Frontend\DigitalMediaController@purchase'])->where('id', '[0-9]+');
+        Route::post('digital-media/favorites/sync', ['as' => 'digital_media.favorites.sync', 'uses' => 'Frontend\DigitalMediaController@syncFavorites']);
     }
 );
 Route::get('switchTo={lang}', [
     'as' => 'ChangeLang',
     'uses' => 'PageController@switchLang',
 ]);
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// Member portal (guest registration + approved member area)
+Route::group(['namespace' => 'Portal', 'prefix' => 'portal', 'middleware' => ['web']], function () {
+    Route::group(['middleware' => ['portal.locale']], function () {
+        Route::get('register', ['as' => 'portal.register', 'uses' => 'AuthController@showRegister']);
+        Route::post('register', ['as' => 'portal.register', 'uses' => 'AuthController@register']);
+        Route::get('login', ['as' => 'portal.login', 'uses' => 'AuthController@showLogin']);
+        Route::post('login', ['as' => 'portal.login', 'uses' => 'AuthController@login']);
+    });
+    Route::get('logout', ['as' => 'portal.logout', 'uses' => 'AuthController@logout']);
+
+    Route::group(['middleware' => ['auth:member', 'member.approved']], function () {
+        Route::get('/', ['as' => 'portal.dashboard', 'uses' => 'DashboardController@index']);
+        Route::get('notifications', ['as' => 'portal.notifications', 'uses' => 'DashboardController@notifications']);
+        Route::get('notifications/{id}/open', ['as' => 'portal.notifications.open', 'uses' => 'DashboardController@openNotification']);
+        Route::post('notifications/read-all', ['as' => 'portal.notifications.read_all', 'uses' => 'DashboardController@readAllNotifications']);
+        Route::get('favorites', ['as' => 'portal.favorites', 'uses' => 'DashboardController@favorites']);
+        Route::get('saved', ['as' => 'portal.saves', 'uses' => 'DashboardController@saves']);
+        Route::get('comments', ['as' => 'portal.comments', 'uses' => 'DashboardController@comments']);
+        Route::get('purchases', ['as' => 'portal.purchases', 'uses' => 'DashboardController@purchases']);
+        Route::get('password', ['as' => 'portal.password.change', 'uses' => 'AuthController@showChangePassword']);
+        Route::post('password', ['as' => 'portal.password.change', 'uses' => 'AuthController@changePassword']);
+
+        Route::post('media/{id}/favorite', ['as' => 'portal.media.favorite', 'uses' => 'InteractionsController@toggleFavorite']);
+        Route::post('media/{id}/save', ['as' => 'portal.media.save', 'uses' => 'InteractionsController@toggleSave']);
+        Route::post('media/{id}/comment', ['as' => 'portal.media.comment', 'uses' => 'InteractionsController@storeComment']);
+        Route::post('media/{id}/purchase', ['as' => 'portal.media.purchase', 'uses' => 'InteractionsController@storePurchaseRequest']);
+        Route::post('comments/{id}/like', ['as' => 'portal.comments.like', 'uses' => 'InteractionsController@toggleLike']);
+    });
+});
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////
+// Protected HLS streaming (AES-128) — never expose storage/app/private publicly
+Route::group(['middleware' => ['web']], function () {
+    Route::get('stream/media/{id}/issue', ['as' => 'stream.media.issue', 'uses' => 'StreamMediaController@issue']);
+    Route::get('stream/media/{id}/playlist.m3u8', ['as' => 'stream.media.playlist', 'middleware' => ['protect.media.stream'], 'uses' => 'StreamMediaController@playlist']);
+    Route::get('stream/media/{id}/key', ['as' => 'stream.media.key', 'middleware' => ['protect.media.stream'], 'uses' => 'StreamMediaController@key']);
+    Route::get('stream/media/{id}/segment/{segment}', ['as' => 'stream.media.segment', 'middleware' => ['protect.media.stream'], 'uses' => 'StreamMediaController@segment'])
+        ->where('segment', 'seg_\d+\.ts');
+});
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////
 // route to open admin page
@@ -55,7 +106,7 @@ Route::get('deploy/clear-cache/{token}', function ($token) {
     foreach (['photos', 'files', 'ckeditor'] as $lfmDir) {
         \App\Support\MediaUpload::ensureDir('uploads/' . $lfmDir);
     }
-    foreach (['partners', 'advertisements', 'gallery', 'achievements'] as $moduleDir) {
+    foreach (['partners', 'advertisements', 'gallery', 'achievements', 'digital_media'] as $moduleDir) {
         \App\Support\MediaUpload::ensureDir('uploads/' . $moduleDir);
     }
 
@@ -285,6 +336,52 @@ Route::group(['namespace' => 'Admin', 'prefix' => 'admin', 'middleware' => ['web
     Route::post('advertisements/edit/{id}', ['as' => 'advertisements.edit', 'middleware' => ['permission:admin.advertisements.edit'], 'uses' => 'AdvertisementsController@postEdit']);
     Route::post('advertisements/delete', ['as' => 'advertisements.delete', 'middleware' => ['permission:admin.advertisements.delete'], 'uses' => 'AdvertisementsController@postDelete']);
     Route::post('advertisements/status', ['as' => 'advertisements.status', 'middleware' => ['permission:admin.advertisements.status'], 'uses' => 'AdvertisementsController@postStatus']);
+    // Membership / Purchase / Mail settings (Phase 2)
+    Route::get('membership-requests', ['as' => 'membership_requests.view', 'middleware' => ['permission:admin.membership_requests.view|admin.membership_requests.approve|admin.membership_requests.reject'], 'uses' => 'MembershipRequestsController@getIndex']);
+    Route::get('membership-requests/list', ['as' => 'membership_requests.list', 'middleware' => ['permission:admin.membership_requests.view|admin.membership_requests.approve|admin.membership_requests.reject'], 'uses' => 'MembershipRequestsController@getList']);
+    Route::post('membership-requests/approve', ['as' => 'membership_requests.approve', 'middleware' => ['permission:admin.membership_requests.approve'], 'uses' => 'MembershipRequestsController@postApprove']);
+    Route::post('membership-requests/reject', ['as' => 'membership_requests.reject', 'middleware' => ['permission:admin.membership_requests.reject'], 'uses' => 'MembershipRequestsController@postReject']);
+
+    Route::get('media-purchase-requests', ['as' => 'media_purchase_requests.view', 'middleware' => ['permission:admin.media_purchase_requests.view|admin.media_purchase_requests.manage'], 'uses' => 'MediaPurchaseRequestsController@getIndex']);
+    Route::get('media-purchase-requests/list', ['as' => 'media_purchase_requests.list', 'middleware' => ['permission:admin.media_purchase_requests.view|admin.media_purchase_requests.manage'], 'uses' => 'MediaPurchaseRequestsController@getList']);
+    Route::post('media-purchase-requests/status', ['as' => 'media_purchase_requests.status', 'middleware' => ['permission:admin.media_purchase_requests.manage'], 'uses' => 'MediaPurchaseRequestsController@postStatus']);
+
+    Route::get('media-activities', ['as' => 'media_activities.view', 'middleware' => ['permission:admin.media_activities.view'], 'uses' => 'MediaActivitiesController@getIndex']);
+    Route::post('media-activities/read', ['as' => 'media_activities.read', 'middleware' => ['permission:admin.media_activities.view'], 'uses' => 'MediaActivitiesController@postRead']);
+
+    Route::get('mail-settings', ['as' => 'mail_settings.view', 'middleware' => ['permission:admin.mail_settings.view'], 'uses' => 'MailSettingsController@getIndex']);
+    Route::post('mail-settings', ['as' => 'mail_settings.view', 'middleware' => ['permission:admin.mail_settings.view'], 'uses' => 'MailSettingsController@postIndex']);
+    Route::post('mail-settings/test', ['as' => 'mail_settings.test', 'middleware' => ['permission:admin.mail_settings.view'], 'uses' => 'MailSettingsController@postTest']);
+
+    // Digital Media — الإعلام الرقمي
+    Route::get('digital-media/categories', ['as' => 'digital_media.categories.view', 'middleware' => ['permission:admin.digital_media_categories.view|admin.digital_media_categories.add|admin.digital_media_categories.edit|admin.digital_media_categories.delete|admin.digital_media_categories.status|admin.digital_media_categories.sort'], 'uses' => 'MediaCategoriesController@getIndex']);
+    Route::get('digital-media/categories/list', ['as' => 'digital_media.categories.list', 'middleware' => ['permission:admin.digital_media_categories.view|admin.digital_media_categories.add|admin.digital_media_categories.edit|admin.digital_media_categories.delete|admin.digital_media_categories.status|admin.digital_media_categories.sort'], 'uses' => 'MediaCategoriesController@getList']);
+    Route::get('digital-media/categories/add', ['as' => 'digital_media.categories.add', 'middleware' => ['permission:admin.digital_media_categories.add'], 'uses' => 'MediaCategoriesController@getAdd']);
+    Route::post('digital-media/categories/add', ['as' => 'digital_media.categories.add', 'middleware' => ['permission:admin.digital_media_categories.add'], 'uses' => 'MediaCategoriesController@postAdd']);
+    Route::get('digital-media/categories/edit/{id}', ['as' => 'digital_media.categories.edit', 'middleware' => ['permission:admin.digital_media_categories.edit'], 'uses' => 'MediaCategoriesController@getEdit']);
+    Route::post('digital-media/categories/edit/{id}', ['as' => 'digital_media.categories.edit', 'middleware' => ['permission:admin.digital_media_categories.edit'], 'uses' => 'MediaCategoriesController@postEdit']);
+    Route::post('digital-media/categories/delete', ['as' => 'digital_media.categories.delete', 'middleware' => ['permission:admin.digital_media_categories.delete'], 'uses' => 'MediaCategoriesController@postDelete']);
+    Route::post('digital-media/categories/status', ['as' => 'digital_media.categories.status', 'middleware' => ['permission:admin.digital_media_categories.status'], 'uses' => 'MediaCategoriesController@postStatus']);
+    Route::post('digital-media/categories/sort', ['as' => 'digital_media.categories.sort', 'middleware' => ['permission:admin.digital_media_categories.sort'], 'uses' => 'MediaCategoriesController@postSort']);
+
+    Route::get('digital-media/tags', ['as' => 'digital_media.tags.view', 'middleware' => ['permission:admin.digital_media_tags.view|admin.digital_media_tags.add|admin.digital_media_tags.edit|admin.digital_media_tags.delete'], 'uses' => 'MediaTagsController@getIndex']);
+    Route::get('digital-media/tags/list', ['as' => 'digital_media.tags.list', 'middleware' => ['permission:admin.digital_media_tags.view|admin.digital_media_tags.add|admin.digital_media_tags.edit|admin.digital_media_tags.delete'], 'uses' => 'MediaTagsController@getList']);
+    Route::get('digital-media/tags/add', ['as' => 'digital_media.tags.add', 'middleware' => ['permission:admin.digital_media_tags.add'], 'uses' => 'MediaTagsController@getAdd']);
+    Route::post('digital-media/tags/add', ['as' => 'digital_media.tags.add', 'middleware' => ['permission:admin.digital_media_tags.add'], 'uses' => 'MediaTagsController@postAdd']);
+    Route::get('digital-media/tags/edit/{id}', ['as' => 'digital_media.tags.edit', 'middleware' => ['permission:admin.digital_media_tags.edit'], 'uses' => 'MediaTagsController@getEdit']);
+    Route::post('digital-media/tags/edit/{id}', ['as' => 'digital_media.tags.edit', 'middleware' => ['permission:admin.digital_media_tags.edit'], 'uses' => 'MediaTagsController@postEdit']);
+    Route::post('digital-media/tags/delete', ['as' => 'digital_media.tags.delete', 'middleware' => ['permission:admin.digital_media_tags.delete'], 'uses' => 'MediaTagsController@postDelete']);
+
+    Route::get('digital-media/items', ['as' => 'digital_media.items.view', 'middleware' => ['permission:admin.digital_media_items.view|admin.digital_media_items.add|admin.digital_media_items.edit|admin.digital_media_items.delete|admin.digital_media_items.sort'], 'uses' => 'MediaItemsController@getIndex']);
+    Route::get('digital-media/items/list', ['as' => 'digital_media.items.list', 'middleware' => ['permission:admin.digital_media_items.view|admin.digital_media_items.add|admin.digital_media_items.edit|admin.digital_media_items.delete|admin.digital_media_items.sort'], 'uses' => 'MediaItemsController@getList']);
+    Route::get('digital-media/items/add', ['as' => 'digital_media.items.add', 'middleware' => ['permission:admin.digital_media_items.add'], 'uses' => 'MediaItemsController@getAdd']);
+    Route::post('digital-media/items/add', ['as' => 'digital_media.items.add', 'middleware' => ['permission:admin.digital_media_items.add'], 'uses' => 'MediaItemsController@postAdd']);
+    Route::get('digital-media/items/edit/{id}', ['as' => 'digital_media.items.edit', 'middleware' => ['permission:admin.digital_media_items.edit'], 'uses' => 'MediaItemsController@getEdit']);
+    Route::post('digital-media/items/edit/{id}', ['as' => 'digital_media.items.edit', 'middleware' => ['permission:admin.digital_media_items.edit'], 'uses' => 'MediaItemsController@postEdit']);
+    Route::post('digital-media/items/delete', ['as' => 'digital_media.items.delete', 'middleware' => ['permission:admin.digital_media_items.delete'], 'uses' => 'MediaItemsController@postDelete']);
+    Route::post('digital-media/items/sort', ['as' => 'digital_media.items.sort', 'middleware' => ['permission:admin.digital_media_items.sort'], 'uses' => 'MediaItemsController@postSort']);
+    Route::post('digital-media/upload', ['as' => 'digital_media.upload', 'middleware' => ['permission:admin.digital_media_items.add|admin.digital_media_items.edit'], 'uses' => 'MediaChunkUploadController@upload']);
+
     // faq ROUTE
     Route::get('faq', ['as' => 'faq.view', 'middleware' => ['permission:admin.faq.view|admin.faq.add|admin.faq.edit|admin.faq.delete|admin.faq.status'], 'uses' => 'FaqController@getIndex']);
     Route::get('faq/list', ['as' => 'faq.list', 'middleware' => ['permission:admin.faq.view|admin.faq.add|admin.faq.edit|admin.faq.delete|admin.faq.status'], 'uses' => 'FaqController@getList']);

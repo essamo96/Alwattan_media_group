@@ -1,0 +1,67 @@
+<?php
+
+return [
+    'brand' => 'Alwattan Media Group',
+    'back_home' => 'Back to home',
+    'switch_language' => 'Change language',
+    'rights' => 'All rights reserved',
+
+    'panel' => [
+        'eyebrow' => 'Member Portal',
+        'title' => 'Trusted media content, built for professionals',
+        'text' => 'Join the Alwattan media community to save your favorite content, join the conversation, and request media clips directly.',
+        'point_save' => 'Save clips and favorite content in one place',
+        'point_engage' => 'Comment, discuss and get notified first',
+        'point_purchase' => 'Request media clip purchases in one step',
+    ],
+
+    'login' => [
+        'title' => 'Welcome back',
+        'subtitle' => 'Sign in to the member portal to continue.',
+        'username' => 'Username',
+        'username_placeholder' => 'e.g. ahmad123',
+        'password' => 'Password',
+        'show_password' => 'Show password',
+        'hide_password' => 'Hide password',
+        'caps_lock' => 'Caps Lock is on',
+        'remember' => 'Remember me on this device',
+        'submit' => 'Sign in',
+        'submitting' => 'Signing in…',
+        'no_account' => 'Not a member yet?',
+        'request_membership' => 'Request membership',
+        'credentials_hint' => 'Your username and temporary password are emailed to you once an admin approves your request.',
+        'failed' => 'Invalid credentials, or the account has not been activated yet.',
+        'logged_out' => 'You have been signed out.',
+    ],
+
+    'register' => [
+        'title' => 'Request membership',
+        'subtitle' => 'Browsing is open to everyone; interacting requires an admin-approved membership.',
+        'name' => 'Full name',
+        'name_placeholder' => 'Your name as you want it shown',
+        'email' => 'Email address',
+        'email_hint' => 'Your login details will be sent to this address.',
+        'phone' => 'Phone number',
+        'notes' => 'Notes',
+        'notes_placeholder' => 'Tell us about yourself or your organization (optional)',
+        'optional' => 'Optional',
+        'submit' => 'Submit request',
+        'submitting' => 'Submitting…',
+        'have_account' => 'Already a member?',
+        'login' => 'Sign in',
+        'errors_title' => 'Please review the following fields:',
+    ],
+
+    'pending' => [
+        'badge' => 'Pending admin approval',
+        'title' => 'Your request has been received',
+        'text' => 'Thank you, :name. Your membership request is now being reviewed by our team.',
+        'email_note' => 'We will email the decision and your login details to',
+        'step_submitted' => 'Request submitted',
+        'step_review' => 'Admin review',
+        'step_review_note' => 'In progress',
+        'step_access' => 'Receive login details by email',
+        'browse' => 'Browse the website',
+        'to_login' => 'Go to sign in',
+    ],
+];

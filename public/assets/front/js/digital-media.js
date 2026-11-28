@@ -1,0 +1,612 @@
+/**
+ * Alwattan Digital Media — modal player (Plyr + hls.js), comments, likes,
+ * favorites, saves and purchase requests.
+ */
+(function (window, document) {
+    'use strict';
+
+    var CFG = window.DigitalMediaConfig || {};
+    var T = CFG.i18n || {};
+    var BASE = (CFG.showUrl || '').replace(/\/$/, '');
+    var FAV_KEY = 'alwattan_media_favorites';
+    var currentId = null;
+    var currentData = null;
+    var plyrInstance = null;
+    var hlsInstance = null;
+    var lastFocus = null;
+    var toastTimer = null;
+
+    function $(sel, root) { return (root || document).querySelector(sel); }
+    function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+
+    function escapeHtml(str) {
+        return String(str == null ? '' : str)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function csrfHeaders() {
+        return {
+            'X-CSRF-TOKEN': CFG.csrf || (document.querySelector('meta[name="csrf-token"]') || {}).content || '',
+            'X-Requested-With': 'XMLHttpRequest',
+            'Accept': 'application/json',
+            'Content-Type': 'application/json'
+        };
+    }
+
+    function postJson(url, body) {
+        return fetch(url, {
+            method: 'POST',
+            headers: csrfHeaders(),
+            credentials: 'same-origin',
+            body: JSON.stringify(body || {})
+        }).then(function (r) {
+            return r.json().catch(function () { return {}; }).then(function (data) {
+                if (!r.ok) {
+                    var err = new Error(data.message || 'error');
+                    err.status = r.status;
+                    throw err;
+                }
+                return data;
+            });
+        });
+    }
+
+    // ------------------------------------------------------------ toast
+    function toast(message, tone, link) {
+        var box = $('#dm-modal-toast');
+        if (!box) return;
+        clearTimeout(toastTimer);
+        box.className = 'dm-toast is-' + (tone || 'info') + ' is-visible';
+        box.innerHTML = '<span>' + escapeHtml(message) + '</span>' +
+            (link ? ' <a href="' + escapeHtml(link.href) + '">' + escapeHtml(link.label) + '</a>' : '');
+        toastTimer = setTimeout(function () { box.classList.remove('is-visible'); }, link ? 5200 : 2600);
+    }
+
+    function failed(err) {
+        if (err && err.status === 403) {
+            toast(T.membershipRequired, 'warn', { href: CFG.loginUrl, label: '→' });
+        } else {
+            toast(T.error, 'error');
+        }
+    }
+
+    // ------------------------------------------------- guest favorites
+    function getGuestFavs() {
+        try { return JSON.parse(localStorage.getItem(FAV_KEY) || '[]'); } catch (e) { return []; }
+    }
+    function setGuestFavs(ids) {
+        try { localStorage.setItem(FAV_KEY, JSON.stringify(ids)); } catch (e) { /* storage blocked */ }
+    }
+    function isGuestFav(id) {
+        return getGuestFavs().indexOf(Number(id)) !== -1;
+    }
+    function toggleGuestFav(id) {
+        id = Number(id);
+        var ids = getGuestFavs();
+        var i = ids.indexOf(id);
+        if (i === -1) { ids.push(id); } else { ids.splice(i, 1); }
+        setGuestFavs(ids);
+        return ids.indexOf(id) !== -1;
+    }
+
+    function syncGuestFavorites() {
+        if (!CFG.isMember) return;
+        var ids = getGuestFavs();
+        if (!ids.length) return;
+        postJson(CFG.routes.syncFavorites, { ids: ids })
+            .then(function () { setGuestFavs([]); })
+            .catch(function () {});
+    }
+
+    // ------------------------------------------------------------ player
+    function destroyPlayer() {
+        if (plyrInstance) {
+            try { plyrInstance.destroy(); } catch (e) {}
+            plyrInstance = null;
+        }
+        if (hlsInstance) {
+            try { hlsInstance.destroy(); } catch (e) {}
+            hlsInstance = null;
+        }
+        var stage = $('#dm-player-stage');
+        if (stage) stage.innerHTML = '';
+    }
+
+    function setupAntiTheft(stage) {
+        if (!stage) return;
+        stage.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+        stage.addEventListener('dragstart', function (e) { e.preventDefault(); });
+    }
+
+    function stageMessage(html) {
+        var stage = $('#dm-player-stage');
+        if (stage) stage.innerHTML = '<div class="dm-audio-shell">' + html + '</div>';
+    }
+
+    function mountHlsPlayer(playlistUrl, isAudio, poster) {
+        var stage = $('#dm-player-stage');
+        destroyPlayer();
+
+        if (isAudio) {
+            stage.innerHTML =
+                '<div class="dm-audio-shell">' +
+                '<img src="' + escapeHtml(poster || '') + '" alt="" oncontextmenu="return false">' +
+                '<audio id="dm-media-el" playsinline controls crossorigin="anonymous"></audio>' +
+                '</div>';
+        } else {
+            stage.innerHTML = '<video id="dm-media-el" playsinline controls crossorigin="anonymous" poster="' + escapeHtml(poster || '') + '"></video>';
+        }
+
+        setupAntiTheft(stage);
+        var el = $('#dm-media-el');
+
+        if (window.Hls && Hls.isSupported()) {
+            hlsInstance = new Hls({
+                enableWorker: true,
+                lowLatencyMode: false,
+                xhrSetup: function (xhr) { xhr.withCredentials = true; }
+            });
+            hlsInstance.loadSource(playlistUrl);
+            hlsInstance.attachMedia(el);
+            hlsInstance.on(Hls.Events.MANIFEST_PARSED, function () {
+                plyrInstance = new Plyr(el, {
+                    controls: ['play-large', 'play', 'progress', 'current-time', 'mute', 'volume', 'fullscreen'],
+                    hideControls: false,
+                    keyboard: { focused: true, global: false }
+                });
+            });
+        } else if (el.canPlayType('application/vnd.apple.mpegurl')) {
+            el.src = playlistUrl;
+            plyrInstance = new Plyr(el);
+        } else {
+            stageMessage('<p>HLS not supported in this browser</p>');
+        }
+
+        try {
+            Object.defineProperty(el, 'currentSrc', { get: function () { return ''; } });
+        } catch (e) {}
+    }
+
+    function mountEmbed(url) {
+        var stage = $('#dm-player-stage');
+        destroyPlayer();
+        stage.innerHTML = '<iframe src="' + escapeHtml(url) + '" allowfullscreen allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe>';
+        setupAntiTheft(stage);
+    }
+
+    function mountExternalLink(url) {
+        destroyPlayer();
+        stageMessage('<p>Live / External Stream</p><a class="dm-btn dm-btn--primary" href="' + escapeHtml(url) + '" target="_blank" rel="noopener">Open Stream</a>');
+    }
+
+    // ------------------------------------------------------------ modal
+    function openModal() {
+        var modal = $('#dm-player-modal');
+        if (!modal) return;
+        lastFocus = document.activeElement;
+        modal.classList.add('is-open');
+        modal.setAttribute('aria-hidden', 'false');
+        document.body.style.overflow = 'hidden';
+        var close = $('.dm-modal__close', modal);
+        if (close) setTimeout(function () { close.focus(); }, 30);
+    }
+
+    function closeModal() {
+        var modal = $('#dm-player-modal');
+        if (!modal || !modal.classList.contains('is-open')) return;
+        destroyPlayer();
+        modal.classList.remove('is-open');
+        modal.setAttribute('aria-hidden', 'true');
+        document.body.style.overflow = '';
+        currentId = null;
+        currentData = null;
+        togglePurchase(false);
+        resetReply();
+        if (lastFocus && lastFocus.focus) lastFocus.focus();
+    }
+
+    // ------------------------------------------------ toggles (fav / save)
+    function paintToggle(kind, id, on) {
+        var sel = kind === 'fav' ? '.dm-fav-btn' : '.dm-save-btn';
+        $all(sel + '[data-media-id="' + id + '"]').forEach(function (el) {
+            el.classList.toggle('is-active', on);
+            el.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+        if (Number(id) === Number(currentId)) {
+            var btn = $(kind === 'fav' ? '#dm-modal-fav' : '#dm-modal-save');
+            if (!btn) return;
+            btn.classList.toggle('is-active', on);
+            btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+            var label = $('.dm-action__label', btn);
+            if (label) label.textContent = label.getAttribute(on ? 'data-on' : 'data-off');
+        }
+    }
+
+    function pop(id, kind) {
+        var sel = kind === 'fav' ? '.dm-fav-btn, #dm-modal-fav' : '.dm-save-btn, #dm-modal-save';
+        $all(sel).forEach(function (el) {
+            if (el.id || el.getAttribute('data-media-id') === String(id)) {
+                el.classList.remove('is-pop');
+                void el.offsetWidth;
+                el.classList.add('is-pop');
+            }
+        });
+    }
+
+    function setFavCount(n) {
+        var el = $('#dm-fav-count');
+        if (el) el.textContent = String(Math.max(0, n || 0));
+    }
+
+    function handleFavorite(id) {
+        if (!id) return;
+        if (!CFG.isMember) {
+            var on = toggleGuestFav(id);
+            paintToggle('fav', id, on);
+            if (on) pop(id, 'fav');
+            if (Number(id) === Number(currentId)) toast(on ? T.favoriteAdded : T.favoriteRemoved, on ? 'success' : 'info');
+            return;
+        }
+        postJson(BASE + '/' + id + '/favorite').then(function (data) {
+            paintToggle('fav', id, !!data.favorited);
+            if (data.favorited) pop(id, 'fav');
+            if (Number(id) === Number(currentId)) {
+                if (data.favorites_count != null) setFavCount(data.favorites_count);
+                toast(data.favorited ? T.favoriteAdded : T.favoriteRemoved, data.favorited ? 'success' : 'info');
+            }
+        }).catch(failed);
+    }
+
+    function handleSave(id) {
+        if (!id) return;
+        if (!CFG.isMember) {
+            toast(T.saveRequiresLogin, 'warn', { href: CFG.loginUrl, label: '→' });
+            return;
+        }
+        postJson(BASE + '/' + id + '/save').then(function (data) {
+            paintToggle('save', id, !!data.saved);
+            if (data.saved) pop(id, 'save');
+            if (Number(id) === Number(currentId)) toast(data.saved ? T.saveAdded : T.saveRemoved, data.saved ? 'success' : 'info');
+        }).catch(failed);
+    }
+
+    function paintGuestHearts() {
+        if (CFG.isMember) return;
+        getGuestFavs().forEach(function (id) { paintToggle('fav', id, true); });
+    }
+
+    // --------------------------------------------------------- comments
+    function setCommentsCount(n) {
+        n = Math.max(0, n || 0);
+        ['#dm-comments-count', '#dm-comments-count-head'].forEach(function (sel) {
+            var el = $(sel);
+            if (el) el.textContent = String(n);
+        });
+        var empty = $('#dm-comments-empty');
+        if (empty) empty.classList.toggle('d-none', n > 0);
+    }
+
+    function commentHtml(c, isReply) {
+        var replies = (c.replies || []).map(function (r) { return commentHtml(r, true); }).join('');
+        var heart = '<svg class="dm-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="dm-fill" d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1-1.1a5.5 5.5 0 1 0-7.8 7.8l1 1L12 21l7.8-7.6 1-1a5.5 5.5 0 0 0 0-7.8z"/></svg>';
+        return (
+            '<div class="dm-comment' + (isReply ? ' dm-comment--reply' : '') + '" data-comment-id="' + escapeHtml(c.id) + '">' +
+                '<span class="dm-avatar' + (c.is_mine ? ' dm-avatar--me' : '') + '" aria-hidden="true">' + escapeHtml(c.member_initial || '•') + '</span>' +
+                '<div class="dm-comment__main">' +
+                    '<div class="dm-comment__bubble">' +
+                        '<div class="dm-comment__head">' +
+                            '<b>' + escapeHtml(c.member_name) + '</b>' +
+                            (c.is_mine ? '<span class="dm-comment__you">' + escapeHtml(T.you) + '</span>' : '') +
+                            '<time>' + escapeHtml(c.created_at || '') + '</time>' +
+                        '</div>' +
+                        '<p class="dm-comment__body">' + escapeHtml(c.body) + '</p>' +
+                    '</div>' +
+                    '<div class="dm-comment__actions">' +
+                        '<button type="button" class="dm-link-btn' + (c.liked ? ' is-active' : '') + '" data-like-comment="' + escapeHtml(c.id) + '" aria-pressed="' + (c.liked ? 'true' : 'false') + '">' +
+                            heart + '<span>' + (c.likes_count || 0) + '</span>' +
+                        '</button>' +
+                        (CFG.isMember && !isReply
+                            ? '<button type="button" class="dm-link-btn" data-reply-to="' + escapeHtml(c.id) + '" data-reply-name="' + escapeHtml(c.member_name) + '">' + escapeHtml(T.reply || 'Reply') + '</button>'
+                            : '') +
+                    '</div>' +
+                    (replies ? '<div class="dm-comment__replies">' + replies + '</div>' : '') +
+                '</div>' +
+            '</div>'
+        );
+    }
+
+    function renderComments(list) {
+        var box = $('#dm-comments-list');
+        if (!box) return;
+        box.innerHTML = (list || []).map(function (c) { return commentHtml(c, false); }).join('');
+    }
+
+    function resetReply() {
+        var to = $('#dm-reply-to');
+        if (to) to.value = '';
+        var label = $('#dm-reply-label');
+        if (label) label.classList.add('d-none');
+    }
+
+    function updateSendState() {
+        var body = $('#dm-comment-body');
+        var send = $('.dm-compose__send');
+        if (body && send) send.disabled = !body.value.trim();
+    }
+
+    function togglePurchase(open) {
+        var box = $('#dm-purchase-box');
+        var btn = $('#dm-modal-buy');
+        if (!box) return;
+        box.classList.toggle('d-none', !open);
+        if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open) {
+            var note = $('#dm-purchase-note');
+            if (note) note.focus();
+        }
+    }
+
+    // -------------------------------------------------------- fill modal
+    function fillModal(data) {
+        currentData = data;
+        $('#dm-modal-title').textContent = data.title || '';
+        var type = $('#dm-modal-type');
+        type.textContent = data.category || '';
+        type.classList.toggle('d-none', !data.category);
+        type.classList.toggle('is-live', data.category_type === 'live');
+        var desc = String(data.description || '').trim();
+        $('#dm-modal-desc').textContent = desc;
+        $('#dm-modal-desc').classList.toggle('d-none', !desc);
+
+        var views = $('#dm-modal-views');
+        if (views) views.textContent = Number(data.views_count || 0).toLocaleString('en-US');
+        var tags = $('#dm-modal-tags');
+        if (tags) {
+            tags.innerHTML = (data.tags || []).map(function (t) {
+                return '<a href="' + escapeHtml(BASE + '?tag=' + encodeURIComponent(t.slug)) + '">#' + escapeHtml(t.name) + '</a>';
+            }).join('');
+        }
+
+        var buy = $('#dm-modal-buy');
+        if (buy) buy.classList.toggle('d-none', !data.is_purchasable);
+
+        var guest = $('#dm-guest-prompt');
+        var form = $('#dm-comment-form');
+        if (guest) guest.classList.toggle('d-none', !!data.is_member);
+        if (form) form.classList.toggle('d-none', !data.is_member);
+        if (!data.is_member) {
+            var login = $('#dm-login-link');
+            if (login && data.login_url) login.href = data.login_url;
+            var reg = $('#dm-register-link');
+            if (reg && data.register_url) reg.href = data.register_url;
+        }
+
+        paintToggle('fav', data.id, data.is_member ? !!data.favorited : isGuestFav(data.id));
+        paintToggle('save', data.id, !!data.saved);
+        setFavCount(data.favorites_count);
+        renderComments(data.comments || []);
+        setCommentsCount(data.comments_count != null ? data.comments_count : (data.comments || []).length);
+
+        if (data.source_type === 'upload' && data.stream && data.stream.playlist) {
+            mountHlsPlayer(data.stream.playlist, data.media_type === 'audio', data.thumbnail);
+        } else if (data.embed_url && data.embed_url !== data.external_url) {
+            mountEmbed(data.embed_url);
+        } else if (data.external_url) {
+            if (/\.(m3u8)(\?|$)/i.test(data.external_url)) {
+                mountHlsPlayer(data.external_url, data.media_type === 'audio', data.thumbnail);
+            } else {
+                mountExternalLink(data.external_url);
+            }
+        } else {
+            stageMessage('<p>No media source</p>');
+        }
+    }
+
+    function loadMedia(id, opts) {
+        currentId = id;
+        openModal();
+        stageMessage('<span class="dm-spinner" aria-hidden="true"></span><p>' + escapeHtml(T.loading || '…') + '</p>');
+        fetch(BASE + '/' + id, { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' }, credentials: 'same-origin' })
+            .then(function (r) { if (!r.ok) throw new Error('fail'); return r.json(); })
+            .then(function (data) {
+                fillModal(data);
+                if (opts && opts.scrollToComments) scrollToComments(false);
+            })
+            .catch(function () { stageMessage('<p>' + escapeHtml(T.error) + '</p>'); });
+    }
+
+    function scrollToComments(focus) {
+        var section = $('#dm-comments');
+        var dialog = $('.dm-modal__dialog');
+        if (!section || !dialog) return;
+        dialog.scrollTo({ top: section.offsetTop - 12, behavior: 'smooth' });
+        if (focus) {
+            var body = $('#dm-comment-body');
+            if (body && !$('#dm-comment-form').classList.contains('d-none')) setTimeout(function () { body.focus({ preventScroll: true }); }, 350);
+        }
+    }
+
+    // ---------------------------------------------------------- events
+    function bindUi() {
+        document.addEventListener('click', function (e) {
+            var openBtn = e.target.closest('.dm-open-player');
+            if (openBtn) {
+                e.preventDefault();
+                loadMedia(openBtn.getAttribute('data-media-id'));
+                return;
+            }
+
+            var favCard = e.target.closest('.dm-fav-btn');
+            if (favCard) {
+                e.preventDefault();
+                handleFavorite(favCard.getAttribute('data-media-id'));
+                return;
+            }
+
+            var saveCard = e.target.closest('.dm-save-btn');
+            if (saveCard) {
+                e.preventDefault();
+                handleSave(saveCard.getAttribute('data-media-id'));
+                return;
+            }
+
+            if (e.target.closest('[data-dm-close]')) {
+                closeModal();
+                return;
+            }
+
+            var tab = e.target.closest('.dm-tab');
+            if (tab) {
+                var type = tab.getAttribute('data-dm-tab');
+                $all('.dm-tab').forEach(function (t) {
+                    t.classList.toggle('is-active', t === tab);
+                    t.setAttribute('aria-selected', t === tab ? 'true' : 'false');
+                });
+                $all('.dm-panel').forEach(function (p) {
+                    p.classList.toggle('is-active', p.getAttribute('data-dm-panel') === type);
+                });
+                return;
+            }
+
+            if (e.target.closest('#dm-modal-fav')) { handleFavorite(currentId); return; }
+            if (e.target.closest('#dm-modal-save')) { handleSave(currentId); return; }
+            if (e.target.closest('#dm-modal-comments')) { scrollToComments(true); return; }
+
+            if (e.target.closest('#dm-modal-buy')) {
+                if (!CFG.isMember) { toast(T.membershipRequired, 'warn', { href: CFG.loginUrl, label: '→' }); return; }
+                togglePurchase($('#dm-purchase-box').classList.contains('d-none'));
+                return;
+            }
+            if (e.target.closest('#dm-purchase-cancel')) { togglePurchase(false); return; }
+
+            if (e.target.closest('#dm-purchase-submit')) {
+                if (!CFG.isMember || !currentId) return;
+                var submit = $('#dm-purchase-submit');
+                submit.disabled = true;
+                postJson(BASE + '/' + currentId + '/purchase', { member_note: ($('#dm-purchase-note') || {}).value || '' })
+                    .then(function () {
+                        toast(T.purchaseSent, 'success');
+                        $('#dm-purchase-note').value = '';
+                        togglePurchase(false);
+                    })
+                    .catch(failed)
+                    .then(function () { submit.disabled = false; });
+                return;
+            }
+
+            var likeBtn = e.target.closest('[data-like-comment]');
+            if (likeBtn) {
+                if (!CFG.isMember) { toast(T.membershipRequired, 'warn', { href: CFG.loginUrl, label: '→' }); return; }
+                var cid = likeBtn.getAttribute('data-like-comment');
+                postJson(BASE + '/comments/' + cid + '/like').then(function (data) {
+                    likeBtn.classList.toggle('is-active', !!data.liked);
+                    likeBtn.setAttribute('aria-pressed', data.liked ? 'true' : 'false');
+                    var n = $('span', likeBtn);
+                    if (n) n.textContent = data.likes_count;
+                    if (data.liked) {
+                        likeBtn.classList.remove('is-pop');
+                        void likeBtn.offsetWidth;
+                        likeBtn.classList.add('is-pop');
+                    }
+                }).catch(failed);
+                return;
+            }
+
+            var replyBtn = e.target.closest('[data-reply-to]');
+            if (replyBtn) {
+                $('#dm-reply-to').value = replyBtn.getAttribute('data-reply-to');
+                $('#dm-reply-text').textContent = (T.replyingTo || T.reply) + ' ' + replyBtn.getAttribute('data-reply-name');
+                $('#dm-reply-label').classList.remove('d-none');
+                scrollToComments(true);
+                return;
+            }
+
+            if (e.target.closest('#dm-reply-cancel')) { resetReply(); }
+        });
+
+        var body = $('#dm-comment-body');
+        if (body) {
+            body.addEventListener('input', function () {
+                updateSendState();
+                body.style.height = 'auto';
+                body.style.height = Math.min(body.scrollHeight, 180) + 'px';
+            });
+            body.addEventListener('keydown', function (e) {
+                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                    e.preventDefault();
+                    $('#dm-comment-form').requestSubmit ? $('#dm-comment-form').requestSubmit() : $('#dm-comment-form').dispatchEvent(new Event('submit'));
+                }
+            });
+        }
+
+        var form = $('#dm-comment-form');
+        if (form) {
+            form.addEventListener('submit', function (e) {
+                e.preventDefault();
+                if (!CFG.isMember || !currentId) return;
+                var text = (body.value || '').trim();
+                if (!text) return;
+                var parent = $('#dm-reply-to').value || '';
+                var send = $('.dm-compose__send');
+                send.disabled = true;
+                send.classList.add('is-loading');
+
+                postJson(BASE + '/' + currentId + '/comment', { body: text, parent_id: parent || null })
+                    .then(function (data) {
+                        body.value = '';
+                        body.style.height = '';
+                        resetReply();
+                        if (data.comment) {
+                            if (parent) {
+                                var host = $('.dm-comment[data-comment-id="' + parent + '"] > .dm-comment__main');
+                                if (host) {
+                                    var replies = $('.dm-comment__replies', host);
+                                    if (!replies) {
+                                        host.insertAdjacentHTML('beforeend', '<div class="dm-comment__replies"></div>');
+                                        replies = $('.dm-comment__replies', host);
+                                    }
+                                    replies.insertAdjacentHTML('beforeend', commentHtml(data.comment, true));
+                                    replies.lastElementChild.classList.add('is-new');
+                                }
+                            } else {
+                                $('#dm-comments-list').insertAdjacentHTML('afterbegin', commentHtml(data.comment, false));
+                                $('#dm-comments-list').firstElementChild.classList.add('is-new');
+                            }
+                        }
+                        if (data.comments_count != null) setCommentsCount(data.comments_count);
+                        toast(T.commentSent, 'success');
+                    })
+                    .catch(failed)
+                    .then(function () {
+                        send.classList.remove('is-loading');
+                        updateSendState();
+                    });
+            });
+        }
+
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') closeModal();
+        });
+    }
+
+    // Deep link: ?media=ID opens that item (used by notification links).
+    function openFromQuery() {
+        var match = /[?&]media=(\d+)/.exec(window.location.search);
+        if (match) loadMedia(match[1], { scrollToComments: true });
+    }
+
+    function init() {
+        if (!$('#dm-player-modal')) return;
+        bindUi();
+        paintGuestHearts();
+        syncGuestFavorites();
+        openFromQuery();
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init);
+    } else {
+        init();
+    }
+})(window, document);

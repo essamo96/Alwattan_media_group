@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="{{ trans('site.dir') }}">
+<html dir="{{ trans('site.dir') }}" lang="{{ trans('site.lang') }}">
     <head>
         @include('frontend.general.head')
     </head>

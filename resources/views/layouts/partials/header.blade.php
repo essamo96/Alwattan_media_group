@@ -45,6 +45,10 @@
                 </div>
                 @endif
 
+                @if(auth()->check() && auth()->user()->can('admin.media_activities.view'))
+                    @include('layouts.partials.media-activity-menu')
+                @endif
+
                 @if(auth()->check() && auth()->user()->can('admin.registrations.view'))
                 {{-- Course registrations live notifications - stock Metronic notification-menu pattern --}}
                 <div class="app-navbar-item ms-1 ms-md-3">
@@ -197,17 +201,30 @@
     </div>
 </div>
 
-@if(auth()->check() && auth()->user()->can('admin.registrations.view'))
+@php
+    $adminUser = auth('admin')->user() ?: (auth()->check() ? auth()->user() : null);
+    $loadAdminRealtime = $adminUser && (
+        $adminUser->can('admin.registrations.view')
+        || $adminUser->can('admin.media_activities.view')
+        || $adminUser->can('admin.membership_requests.view')
+        || $adminUser->can('admin.media_purchase_requests.view')
+    );
+@endphp
+@if($loadAdminRealtime)
+<link rel="stylesheet" href="{{ asset_v('assets/css/admin-activity.css') }}">
 <script src="https://js.pusher.com/8.4/pusher.min.js"></script>
-<script src="{{ asset('assets/js/admin-notifications.js') }}"></script>
+<script src="{{ asset_v('assets/js/realtime-toast.js') }}"></script>
+<script src="{{ asset_v('assets/js/admin-notifications.js') }}"></script>
 <script>
     document.addEventListener('DOMContentLoaded', function () {
         if (window.initAdminNotifications) {
             window.initAdminNotifications({
-                key: '{{ config('broadcasting.connections.pusher.key') }}',
-                cluster: '{{ config('broadcasting.connections.pusher.options.cluster', env('PUSHER_APP_CLUSTER')) }}',
-                authEndpoint: '{{ url('/broadcasting/auth') }}',
-                csrfToken: '{{ csrf_token() }}'
+                key: @json(config('broadcasting.connections.pusher.key')),
+                cluster: @json(config('broadcasting.connections.pusher.options.cluster', env('PUSHER_APP_CLUSTER'))),
+                authEndpoint: @json(url('/broadcasting/auth')),
+                csrfToken: @json(csrf_token()),
+                membershipUrl: @json(route('membership_requests.view')),
+                activityReadUrl: @json($adminUser->can('admin.media_activities.view') ? route('media_activities.read') : null)
             });
         }
     });

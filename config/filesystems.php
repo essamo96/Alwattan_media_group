@@ -48,6 +48,13 @@ return [
             'root' => storage_path('app'),
         ],
 
+        // Private media vault — raw uploads + AES-128 HLS (never publicly served)
+        'private' => [
+            'driver' => 'local',
+            'root' => storage_path('app/private'),
+            'visibility' => 'private',
+        ],
+
         'public' => [
             'driver' => 'local',
             'root' => storage_path('app/public'),

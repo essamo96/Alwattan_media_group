@@ -1,57 +1,114 @@
-/* Lightweight Metronic color reskin for the UniSharp Laravel-FileManager popup.
-   Only overrides colors/fonts of the SAME classes LFM's own JS already binds to —
-   no DOM/class changes, so vendor/unisharp's script.js keeps working untouched. */
+/* Metronic-aligned theme for UniSharp Laravel File Manager v2.10 popup */
 
-body {
-    font-family: Inter, Helvetica, sans-serif;
-    background-color: #f5f8fa;
+:root {
+  --lfm-primary: #009ef7;
+  --lfm-primary-dark: #0089d6;
+  --lfm-bg: #f5f8fa;
+  --lfm-surface: #ffffff;
+  --lfm-border: #eff2f5;
+  --lfm-text: #3f4254;
+  --lfm-muted: #a1a5b7;
+  --lfm-nav: #1e1e2d;
 }
 
-.panel-primary > .panel-heading {
-    background-color: #009ef7;
-    border-color: #009ef7;
+body {
+  font-family: Inter, Helvetica, "Segoe UI", sans-serif;
+  background-color: var(--lfm-bg);
+  color: var(--lfm-text);
+}
+
+#nav.navbar {
+  background-color: var(--lfm-nav) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+#nav .navbar-brand,
+#nav .nav-link,
+#nav .navbar-link,
+#nav .navbar-toggler {
+  color: #fff !important;
+}
+
+#nav .nav-link:hover,
+#nav .navbar-link:hover {
+  color: var(--lfm-primary) !important;
+}
+
+#tree {
+  background: var(--lfm-surface);
+  border-right: 1px solid var(--lfm-border);
+}
+
+#tree .nav-link {
+  color: var(--lfm-text);
+  border-radius: 0.475rem;
+  margin: 0.15rem 0.5rem;
+}
+
+#tree .nav-link:hover,
+#tree .nav-item.active > .nav-link {
+  color: var(--lfm-primary);
+  background-color: #f1faff;
+}
+
+#main {
+  background: var(--lfm-bg);
+}
+
+#breadcrumbs .breadcrumb {
+  background: transparent;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+#content.grid a,
+#content .square {
+  border-radius: 0.65rem;
+}
+
+#content a.selected,
+#content a:hover {
+  outline-color: var(--lfm-primary);
+}
+
+#actions {
+  background: var(--lfm-surface) !important;
+}
+
+#actions a {
+  color: var(--lfm-text);
+}
+
+#actions a:hover {
+  color: var(--lfm-primary);
 }
 
 .btn-primary {
-    background-color: #009ef7;
-    border-color: #009ef7;
+  background-color: var(--lfm-primary);
+  border-color: var(--lfm-primary);
 }
 
 .btn-primary:hover,
 .btn-primary:focus {
-    background-color: #0089d6;
-    border-color: #0089d6;
+  background-color: var(--lfm-primary-dark);
+  border-color: var(--lfm-primary-dark);
 }
 
-.navbar-default {
-    background-color: #ffffff;
-    border-color: #eff2f5;
+.fab-button.fab-toggle,
+.fab-button.fab-action {
+  background-color: var(--lfm-primary) !important;
 }
 
-.navbar-default .navbar-nav > li > a {
-    color: #3f4254;
+#empty {
+  color: var(--lfm-muted);
 }
 
-.navbar-default .navbar-nav > li > a:hover,
-.navbar-default .navbar-nav > li > a:focus {
-    color: #009ef7;
+.modal-header,
+.modal-footer {
+  border-color: var(--lfm-border);
 }
 
-a.clickable,
-#tree a {
-    color: #3f4254;
-}
-
-a.clickable:hover,
-#tree a:hover {
-    color: #009ef7;
-}
-
-.mfb-component__button--main {
-    background-color: #009ef7 !important;
-}
-
-.item.selected {
-    background-color: #f1faff;
-    border-color: #009ef7;
+.dropzone {
+  border: 1px dashed var(--lfm-primary);
+  background: #f1faff;
 }

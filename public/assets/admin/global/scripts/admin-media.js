@@ -39,6 +39,78 @@
             return;
         }
 
+        // Patch BEFORE binding — stock lfm.js overwrites SetUrl on every click
+        if (!$.fn.filemanager._alwattanPatched) {
+            var originalFilemanager = $.fn.filemanager;
+            $.fn.filemanager = function (type, options) {
+                type = type || 'image';
+                return this.each(function () {
+                    var $btn = $(this);
+                    $btn.off('click.alwattanLfm').on('click.alwattanLfm', function (e) {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        var route_prefix = (options && options.prefix) ? options.prefix : AdminMedia.lfmPrefix;
+                        var inputId = $btn.data('input');
+                        var previewId = $btn.data('preview');
+                        localStorage.setItem('target_input', inputId || '');
+                        localStorage.setItem('target_preview', previewId || '');
+                        window.open(route_prefix + '?type=' + type, 'FileManager', 'width=1000,height=700');
+
+                        window.SetUrl = function (urlOrItems, file_path) {
+                            // LFM v2.10+: SetUrl([{url, name, ...}]) ; older: SetUrl(url, file_path)
+                            var url = '';
+                            var path = '';
+                            if (Object.prototype.toString.call(urlOrItems) === '[object Array]') {
+                                var item = urlOrItems[0];
+                                if (!item) {
+                                    return;
+                                }
+                                url = item.url || item.thumb_url || '';
+                                path = url || '';
+                            } else {
+                                url = urlOrItems || '';
+                                path = file_path || url || '';
+                            }
+
+                            // Store public-relative path (uploads/...)
+                            if (path.indexOf('http://') === 0 || path.indexOf('https://') === 0) {
+                                try {
+                                    path = new URL(path).pathname.replace(/^\/+/, '');
+                                } catch (err) {
+                                    path = String(path).replace(/^https?:\/\/[^/]+\//i, '');
+                                }
+                            }
+                            path = String(path).replace(/^\/+/, '');
+                            if (path && path.indexOf('uploads/') !== 0) {
+                                if (/^(photos|files|digital_media)\//.test(path)) {
+                                    path = 'uploads/' + path;
+                                }
+                            }
+                            if (inputId) {
+                                $('#' + inputId).val(path).trigger('change');
+                            }
+                            if (previewId) {
+                                var previewUrl = url || '';
+                                if (!previewUrl || previewUrl === file_path) {
+                                    previewUrl = (path.indexOf('http') === 0)
+                                        ? path
+                                        : (window.location.origin + '/' + path);
+                                } else if (previewUrl.indexOf('http://localhost/') === 0) {
+                                    // APP_URL may be localhost while admin runs on 127.0.0.1:8000
+                                    previewUrl = window.location.origin + previewUrl.replace(/^https?:\/\/localhost(?::\d+)?/i, '');
+                                }
+                                $('#' + previewId).attr('src', previewUrl).trigger('change');
+                                syncPreview(previewId, previewUrl);
+                            }
+                        };
+                        return false;
+                    });
+                });
+            };
+            $.fn.filemanager._alwattanPatched = true;
+            $.fn.filemanager._original = originalFilemanager;
+        }
+
         var prefix = AdminMedia.lfmPrefix;
 
         $('[data-lfm-open], [id$="_lfm"], #lfm').each(function () {
@@ -47,41 +119,28 @@
                 return;
             }
             $el.data('lfm-bound', 1);
-            $el.filemanager('image', { prefix: prefix });
+            var type = $el.data('lfm-type') || $el.closest('[data-lfm-type]').data('lfm-type') || 'image';
+            $el.filemanager(type, { prefix: prefix });
         });
 
-        $(document).on('change', '.admin-lfm-preview-img', function () {
-            syncPreview(this.id, $(this).attr('src'));
-        });
+        $(document).off('change.adminLfmPreview', '.admin-lfm-preview-img')
+            .on('change.adminLfmPreview', '.admin-lfm-preview-img', function () {
+                syncPreview(this.id, $(this).attr('src'));
+            });
 
-        $(document).on('click', '.admin-image-picker-clear', function (e) {
-            e.preventDefault();
-            e.stopPropagation();
-            var inputId = $(this).data('input');
-            var previewId = $(this).data('preview');
-            if (inputId) {
-                $('#' + inputId).val('').trigger('change');
-            }
-            if (previewId) {
-                syncPreview(previewId, '');
-            }
-        });
-
-        var previousSetUrl = window.SetUrl;
-        window.SetUrl = function (url, file_path) {
-            var inputId = localStorage.getItem('target_input');
-            var previewId = localStorage.getItem('target_preview');
-            if (inputId) {
-                $('#' + inputId).val(file_path).trigger('change');
-            }
-            if (previewId) {
-                $('#' + previewId).attr('src', url).trigger('change');
-                syncPreview(previewId, url);
-            }
-            if (typeof previousSetUrl === 'function' && previousSetUrl !== window.SetUrl) {
-                try { previousSetUrl(url, file_path); } catch (err) { /* ignore */ }
-            }
-        };
+        $(document).off('click.adminLfmClear', '.admin-image-picker-clear')
+            .on('click.adminLfmClear', '.admin-image-picker-clear', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                var inputId = $(this).data('input');
+                var previewId = $(this).data('preview');
+                if (inputId) {
+                    $('#' + inputId).val('').trigger('change');
+                }
+                if (previewId) {
+                    syncPreview(previewId, '');
+                }
+            });
     };
 
     AdminMedia.editorConfig = function (lang) {

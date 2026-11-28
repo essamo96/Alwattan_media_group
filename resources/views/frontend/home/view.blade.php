@@ -1,5 +1,11 @@
 @extends('frontend.layouts.master')
 @section('title', $mysettings->{'title_'. trans('site.lang')})
+
+@section('css')
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/plyr@3.7.8/dist/plyr.css" />
+<link href="{{ asset_v('assets/front/css/digital-media.css') }}" rel="stylesheet" />
+@endsection
+
 @section('content')
 <!-- parallax section -->
 {{-- النصوص متموضعة مطلقاً فوق الصور/الموجات (hero-slider.css) حتى لا تدخل
@@ -95,44 +101,51 @@
     <div class="wm wm-border light wow fadeInDown ">@lang('site.news')</div>
     <div class="container">
         <div class="row justify-content-center">
-            <div class="col-md-6  text-center wow fadeInUp">
+            <div class="col-md-6 text-center wow fadeInUp">
                 <h2>@lang('site.news')</h2>
                 <div class="separator"><span><i class="fa fa-square"></i></span></div>
                 <div class="spacer-single"></div>
             </div>
             <div class="col-md-12 wow fadeInUp">
-                <div class="de_tab tab_style_4">
-                    <div class="de_tab_content">
-                        <div id="tab1" class="tab_single_content">
-                            <div class="row">
-                                @foreach($news as $item)
-                                <div class="col-md-3">
-                                    <div class="card">
-                                        <img src="{{ url( Helper::get_image_thumb($item->image, 300, 200))}}" class="card-img-top" alt="...">
-                                        <div class="card-body">
-                                            <h5 class="card-title">{{$item->title}}</h5>
-                                            <p class="card-text">{!! $item->sub !!}.</p>
-                                            <div class="news-meta-row">
-                                                @include('frontend.news.parts.date', ['date' => $item->pub_date])
-                                                @include('frontend.news.parts.views', ['views' => $item->views, 'tip_align' => 'end'])
-                                            </div>
-                                            <a href="{{ url('post/'.$item->slug) }}" class="text-primary stretched-link">@lang('site.read_more')</a>
+                @php
+                    $dmHas = collect($digital_media_featured ?? [])->flatten(1)->count() > 0;
+                @endphp
+                <div class="dm-news-layout{{ $dmHas ? '' : ' dm-news-layout--solo' }}">
+                    <div class="dm-news-main">
+                        <div class="row">
+                            @foreach($news as $item)
+                            <div class="{{ $dmHas ? 'col-md-6' : 'col-md-3' }} mb-4">
+                                <div class="card h-100">
+                                    <img src="{{ url( Helper::get_image_thumb($item->image, 300, 200))}}" class="card-img-top" alt="...">
+                                    <div class="card-body">
+                                        <h5 class="card-title">{{$item->title}}</h5>
+                                        <p class="card-text">{!! $item->sub !!}.</p>
+                                        <div class="news-meta-row">
+                                            @include('frontend.news.parts.date', ['date' => $item->pub_date])
+                                            @include('frontend.news.parts.views', ['views' => $item->views, 'tip_align' => 'end'])
                                         </div>
+                                        <a href="{{ url('post/'.$item->slug) }}" class="text-primary stretched-link">@lang('site.read_more')</a>
                                     </div>
                                 </div>
-                                @endforeach
                             </div>
+                            @endforeach
+                        </div>
+                        <div class="text-center mt-3">
+                            <a href="{{ url('category/blog') }}" class="btn-custom text-white">@lang('site.more')</a>
                         </div>
                     </div>
-                    <div class="text-center mt-5"> 
-                        <a href="{{ url('category/blog') }}" class="btn-custom text-white">@lang('site.more')</a>
+                    @if($dmHas)
+                    <div class="dm-news-side">
+                        @include('frontend.digital_media.partials.sidebar')
                     </div>
+                    @endif
                 </div>
             </div>
         </div>
     </div>
 </section>
 <!-- section close -->
+@include('frontend.digital_media.partials.player-modal')
 @endif
 
 @if(sizeof($achievements) > 0)
@@ -292,4 +305,8 @@
 </section>
 <!-- section close -->
 @endif
-@stop
+@endsection
+
+@section('js')
+@include('frontend.digital_media.partials.player-scripts')
+@endsection

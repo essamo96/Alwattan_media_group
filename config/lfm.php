@@ -70,7 +70,7 @@ return [
         'file'  => [
             'folder_name'  => 'files',
             'startup_view' => 'list',
-            'max_size'     => 50000, // size in KB
+            'max_size'     => 512000, // size in KB — library assets / covers
             'thumb' => true,
             'thumb_width' => 80,
             'thumb_height' => 80,
@@ -79,8 +79,18 @@ return [
                 'image/pjpeg',
                 'image/png',
                 'image/gif',
+                'image/webp',
                 'application/pdf',
                 'text/plain',
+                'audio/mpeg',
+                'audio/mp3',
+                'audio/wav',
+                'audio/x-wav',
+                'audio/ogg',
+                'audio/mp4',
+                'video/mp4',
+                'video/webm',
+                'application/zip',
             ],
         ],
         'image' => [
@@ -95,6 +105,7 @@ return [
                 'image/pjpeg',
                 'image/png',
                 'image/gif',
+                'image/webp',
             ],
         ],
     ],
