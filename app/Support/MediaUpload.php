@@ -232,21 +232,77 @@ class MediaUpload
             $candidates[] = public_path('uploads/' . $path);
         }
 
+        // Confine to public/: a path like "../.env" would otherwise resolve outside it and be
+        // copied into public uploads by import(), exposing private files.
+        $publicRoot = rtrim(str_replace('\\', '/', (string) realpath(public_path())), '/') . '/';
         foreach ($candidates as $candidate) {
-            if (is_file($candidate)) {
-                return $candidate;
+            $real = realpath($candidate);
+            if ($real === false || !is_file($real)) {
+                continue;
+            }
+            if (str_starts_with(str_replace('\\', '/', $real), $publicRoot)) {
+                return $real;
             }
         }
 
         return null;
     }
 
+    /**
+     * Copies a media file chosen in the file manager (public/uploads/...) into the private
+     * vault (storage/app/private/raw_media) so it can be HLS-encrypted like a direct upload.
+     *
+     * @return string|null  relative path on the "private" disk (raw_media/...), or null if invalid
+     */
+    public static function importLibraryMedia(string $path, array $allowedExtensions): ?string
+    {
+        $resolved = self::resolvePublicPath(self::normalizeLfmPath($path) ?? $path);
+        if ($resolved === null) {
+            return null;
+        }
+
+        $uploadsRoot = rtrim(str_replace('\\', '/', (string) realpath(public_path('uploads'))), '/') . '/';
+        if (!str_starts_with(str_replace('\\', '/', $resolved), $uploadsRoot)) {
+            return null;
+        }
+
+        $extension = strtolower(pathinfo($resolved, PATHINFO_EXTENSION));
+        if ($extension === '' || !in_array($extension, $allowedExtensions, true)) {
+            return null;
+        }
+
+        $dir = storage_path('app/private/raw_media');
+        if (!File::isDirectory($dir)) {
+            File::makeDirectory($dir, 0750, true);
+        }
+
+        $filename = 'media_' . date('YmdHis') . '_' . Str::random(8) . '.' . $extension;
+        File::copy($resolved, $dir . DIRECTORY_SEPARATOR . $filename);
+
+        return 'raw_media/' . $filename;
+    }
+
+    /** True when $path points to an existing image file inside public/ (file-manager pick). */
+    public static function isLibraryImage(?string $path): bool
+    {
+        if ($path === null || trim($path) === '') {
+            return false;
+        }
+        $resolved = self::resolvePublicPath(self::normalizeLfmPath($path) ?? $path);
+        if ($resolved === null) {
+            return false;
+        }
+        return in_array(strtolower(pathinfo($resolved, PATHINFO_EXTENSION)), ['jpg', 'jpeg', 'png', 'webp', 'gif'], true);
+    }
+
     protected static function toPublicRelative(string $absolute): string
     {
-        $public = str_replace('\\', '/', public_path());
         $absolute = str_replace('\\', '/', $absolute);
-        if (Str::startsWith($absolute, $public)) {
-            return ltrim(substr($absolute, strlen($public)), '/');
+        foreach ([public_path(), (string) realpath(public_path())] as $public) {
+            $public = str_replace('\\', '/', $public);
+            if ($public !== '' && Str::startsWith($absolute, $public)) {
+                return ltrim(substr($absolute, strlen($public)), '/');
+            }
         }
         return ltrim($absolute, '/');
     }

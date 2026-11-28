@@ -245,16 +245,21 @@ class MediaItemsController extends AdminController
             'external_url' => 'nullable|required_if:source_type,external|url|max:1000',
             'raw_file_path' => 'nullable|string|max:500',
             'thumbnail' => 'nullable|image|mimes:jpeg,jpg,png,webp,gif|max:5120',
+            'thumbnail_path' => 'nullable|string|max:500',
+            'library_media_path' => 'nullable|string|max:500',
             'price' => 'nullable|numeric|min:0',
             'sort_order' => 'nullable|integer',
             'status' => 'nullable|in:draft,processing,published,failed',
         ];
 
-        if (($data['source_type'] ?? '') === 'upload' && empty($data['raw_file_path']) && !$existing) {
+        $libraryPath = trim((string) $request->input('library_media_path', ''));
+        if (($data['source_type'] ?? '') === 'upload' && empty($data['raw_file_path']) && $libraryPath === '' && !$existing) {
             $rules['raw_file_path'] = 'required|string|max:500';
         }
 
-        $validator = Validator::make($request->all(), $rules);
+        $validator = Validator::make($request->all(), $rules, [
+            'raw_file_path.required' => 'اختر ملف الفيديو / الصوت: ارفعه من جهازك أو اختره من مدير الملفات.',
+        ]);
 
         $redirectRoute = $encryptedId
             ? route('digital_media.items.edit', ['id' => $encryptedId])
@@ -265,23 +270,38 @@ class MediaItemsController extends AdminController
             return redirect($redirectRoute)->withInput();
         }
 
+        // Media picked from the file manager: copy it into the private vault and encrypt it
+        // like a chunked upload. A fresh chunked upload in the same submit takes precedence.
+        if (($data['source_type'] ?? '') === 'upload' && empty($data['raw_file_path']) && $libraryPath !== '') {
+            $imported = MediaUpload::importLibraryMedia($libraryPath, config('digital_media.allowed_extensions', []));
+            if ($imported === null) {
+                $request->session()->flash('danger', 'ملف الوسائط المختار من مدير الملفات غير موجود أو نوعه غير مدعوم.');
+                return redirect($redirectRoute)->withInput();
+            }
+            $data['raw_file_path'] = $imported;
+        }
+
         // Keep existing raw path when editing without a new upload
         if ($existing && empty($data['raw_file_path'])) {
             unset($data['raw_file_path']);
         }
 
-        // Direct thumbnail upload (no LFM). Keep current image if none uploaded.
+        // Thumbnail: a device upload wins, else a file-manager pick (thumbnail_path),
+        // else keep the current image.
         $existingThumb = $existing->thumbnail ?? null;
-        if ($request->boolean('thumbnail_remove')) {
+        $thumbnailPath = trim((string) $request->input('thumbnail_path', ''));
+        if ($request->boolean('thumbnail_remove') && !$request->hasFile('thumbnail') && $thumbnailPath === '') {
             $data['thumbnail'] = null;
         } else {
-            $imported = MediaUpload::importFromRequest(
-                $request,
-                'thumbnail',
-                'uploads/digital_media',
-                'path',
-                $existingThumb
-            );
+            if (!$request->hasFile('thumbnail') && $thumbnailPath !== '' && !MediaUpload::isLibraryImage($thumbnailPath)) {
+                $request->session()->flash('danger', 'الصورة المختارة من مدير الملفات غير موجودة أو ليست صورة (JPG / PNG / WEBP / GIF).');
+                return redirect($redirectRoute)->withInput();
+            }
+            $imported = $request->hasFile('thumbnail')
+                ? MediaUpload::importFromRequest($request, 'thumbnail', 'uploads/digital_media', 'path', $existingThumb)
+                : ($thumbnailPath !== ''
+                    ? MediaUpload::import($thumbnailPath, 'uploads/digital_media', 'path', $existingThumb)
+                    : null);
             if ($imported !== null) {
                 $data['thumbnail'] = $imported;
             } elseif ($existingThumb) {

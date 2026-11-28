@@ -8,6 +8,7 @@
       'fallbackFolder' => 'uploads/digital_media',
       'sizeClass' => 'w-150px h-150px',
       'help' => '...',
+      'lfm' => true,   // اختياري: زر «اختيار من مدير الملفات» يملأ الحقل {name}_path
   ])
 --}}
 @php
@@ -25,6 +26,9 @@
     $inputId = $inputId ?? ($name . '_file');
     $wrapId = $wrapId ?? ($name . '_preview_wrap');
     $removeName = $removeName ?? ($name . '_remove');
+    $lfm = !empty($lfm);
+    $lfmPathName = $lfmPathName ?? ($name . '_path');
+    $lfmPreviewId = $name . '_lfm_preview';
 
     if (!$preview && !empty($value)) {
         $preview = \App\Support\MediaUpload::previewUrl($value, $fallbackFolder);
@@ -51,7 +55,7 @@
                            id="{{ $inputId }}"
                            accept="{{ $accept }}"
                            {{ $required && !$preview ? 'required' : '' }}>
-                    <input type="hidden" name="{{ $removeName }}" value="0">
+                    <input type="hidden" name="{{ $removeName }}" id="{{ $removeName }}" value="0">
                 </label>
 
                 <span class="btn btn-icon btn-circle btn-active-color-primary w-25px h-25px bg-body shadow"
@@ -69,7 +73,26 @@
                 </span>
             </div>
 
-            <div class="flex-grow-1" style="min-width: 200px;">
+            <div class="flex-grow-1" style="flex: 1 1 200px; min-width: 200px;">
+                @if($lfm)
+                    <button type="button"
+                            class="btn btn-sm btn-light-primary mb-3"
+                            data-lfm-open="1"
+                            data-lfm-type="image"
+                            data-input="{{ $lfmPathName }}"
+                            data-preview="{{ $lfmPreviewId }}">
+                        <i class="ki-duotone ki-folder-up fs-3"><span class="path1"></span><span class="path2"></span></i>
+                        اختيار من مدير الملفات
+                    </button>
+                    <input type="hidden"
+                           name="{{ $lfmPathName }}"
+                           id="{{ $lfmPathName }}"
+                           value="{{ old($lfmPathName) }}"
+                           data-lfm-file-input="{{ $inputId }}"
+                           data-lfm-remove-input="{{ $removeName }}">
+                    <img id="{{ $lfmPreviewId }}" src="" alt="" class="d-none admin-lfm-preview-img" data-wrap="{{ $wrapId }}">
+                    <div class="text-primary fs-8 mb-2 text-break d-none" id="{{ $lfmPathName }}_label"></div>
+                @endif
                 <div class="form-text">{{ $help }}</div>
                 @if($value)
                     <div class="text-muted fs-8 mt-2 text-break">الحالي: {{ $value }}</div>

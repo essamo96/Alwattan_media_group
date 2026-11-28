@@ -14,6 +14,36 @@
     $('input[name="source_type"]').on('change', toggleSource);
     toggleSource();
 
+    // ---- video/audio picked from the file manager (mutually exclusive with the chunked upload) ----
+    var $libPath = $('#library_media_path');
+    function setLibraryLabel(path) {
+        var name = path ? path.split('/').pop() : '';
+        $('#library_media_label').text(name ? 'الملف المختار: ' + name : '').toggleClass('d-none', !name);
+        $('#library_media_clear').toggleClass('d-none', !name);
+    }
+    $libPath.on('change', function () {
+        var path = $.trim($libPath.val() || '');
+        if (path) {
+            var ext = (path.split('.').pop() || '').toLowerCase();
+            var allowed = String($libPath.data('allowed') || '').split(',');
+            if (allowed.indexOf(ext) === -1) {
+                toastr.error('نوع الملف غير مدعوم: .' + ext + ' — المسموح: ' + allowed.join('، '));
+                $libPath.val('');
+                setLibraryLabel('');
+                return;
+            }
+            // a library pick replaces any chunked upload done in this form
+            $('#raw_file_path').val('');
+            $('#upload-status').removeClass('text-danger').addClass('text-success')
+                .text('سيُستخدم الملف المختار من مدير الملفات — يُشفَّر بعد الحفظ');
+        }
+        setLibraryLabel(path);
+    });
+    $('#library_media_clear').on('click', function () {
+        $libPath.val('').trigger('change');
+    });
+    setLibraryLabel($.trim($libPath.val() || ''));
+
     var browseBtn = document.getElementById('resumable-browse');
     var dropZone = document.getElementById('resumable-drop');
     if (!browseBtn || typeof Resumable === 'undefined') {
@@ -70,6 +100,8 @@
         try { res = JSON.parse(message); } catch (e) {}
         if (res.path) {
             $('#raw_file_path').val(res.path);
+            $libPath.val('');
+            setLibraryLabel('');
             $('#upload-status').removeClass('text-danger').addClass('text-success')
                 .text('تم الرفع بنجاح — سيتم التشفير بعد الحفظ');
             toastr.success('تم رفع الملف بنجاح');

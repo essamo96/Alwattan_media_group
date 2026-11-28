@@ -128,6 +128,37 @@
                 syncPreview(this.id, $(this).attr('src'));
             });
 
+        // image-upload partial with 'lfm' => true: a device upload and a file-manager pick are
+        // mutually exclusive, so choosing one clears the other (the server prefers the file).
+        $(document).off('change.adminLfmPath', '[data-lfm-file-input]')
+            .on('change.adminLfmPath', '[data-lfm-file-input]', function () {
+                var $path = $(this);
+                var value = $.trim($path.val() || '');
+                var $label = $('#' + this.id + '_label');
+                if (value) {
+                    $('#' + $path.data('lfm-file-input')).val('');
+                    $('#' + $path.data('lfm-remove-input')).val('0');
+                    $label.text('من مدير الملفات: ' + value.split('/').pop()).removeClass('d-none');
+                } else {
+                    $label.text('').addClass('d-none');
+                }
+            });
+
+        // values restored by old() after a validation error: show their labels again
+        $('[data-lfm-file-input]').filter(function () { return !!this.value; }).trigger('change');
+
+        $(document).off('change.adminLfmDevice', '.admin-image-upload input[type="file"]')
+            .on('change.adminLfmDevice', '.admin-image-upload input[type="file"]', function () {
+                if (this.files && this.files.length) {
+                    $('[data-lfm-file-input="' + this.id + '"]').val('').trigger('change');
+                }
+            });
+
+        $(document).off('click.adminLfmReset', '.admin-image-upload [data-kt-image-input-action="remove"], .admin-image-upload [data-kt-image-input-action="cancel"]')
+            .on('click.adminLfmReset', '.admin-image-upload [data-kt-image-input-action="remove"], .admin-image-upload [data-kt-image-input-action="cancel"]', function () {
+                $(this).closest('.admin-image-upload').find('[data-lfm-file-input]').val('').trigger('change');
+            });
+
         $(document).off('click.adminLfmClear', '.admin-image-picker-clear')
             .on('click.adminLfmClear', '.admin-image-picker-clear', function (e) {
                 e.preventDefault();

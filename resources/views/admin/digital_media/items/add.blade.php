@@ -101,6 +101,7 @@
                                 <input type="hidden" name="raw_file_path" id="raw_file_path" value="{{ old('raw_file_path') }}">
                             </div>
                         </div>
+                        @include('admin.digital_media.items.partials.library-media')
                     </div>
 
                     @include('admin.partials.image-upload', [
@@ -108,7 +109,8 @@
                         'label' => 'الصورة المصغّرة / الغلاف',
                         'value' => old('thumbnail_existing'),
                         'fallbackFolder' => 'uploads/digital_media',
-                        'help' => 'ارفع صورة الغلاف مباشرة من جهازك (JPG / PNG / WEBP / GIF — حتى 5MB).',
+                        'help' => 'ارفع صورة الغلاف من جهازك أو اخترها من مدير الملفات (JPG / PNG / WEBP / GIF — حتى 5MB). تظهر على بطاقة المقطع وفي المشغّل.',
+                        'lfm' => true,
                         'sizeClass' => 'w-150px h-150px',
                     ])
                 </div>
