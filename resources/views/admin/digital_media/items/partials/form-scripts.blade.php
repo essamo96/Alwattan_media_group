@@ -35,7 +35,13 @@
         fileType: {!! json_encode(config('digital_media.allowed_extensions')) !!},
         chunkSize: 2 * 1024 * 1024,
         simultaneousUploads: 3,
-        testChunks: true,
+        // No GET "does this chunk exist?" probes: the upload route is POST-only, and the
+        // package's chunk naming is internal. Resume relies on the client's chunk state + retries.
+        testChunks: false,
+        maxChunkRetries: 5,
+        chunkRetryInterval: 3000,
+        // stop immediately on validation/auth errors instead of retrying them
+        permanentErrors: [400, 403, 404, 413, 415, 419, 422, 500, 501],
         throttleProgressCallbacks: 1,
         maxFiles: 1,
         headers: {
@@ -83,18 +89,22 @@
     });
 
     r.on('fileError', function (file, message) {
-        $('#upload-status').removeClass('text-success').addClass('text-danger')
-            .text('خطأ في الرفع — سيتم إعادة المحاولة تلقائياً عند عودة الاتصال');
+        var res = {};
+        try { res = JSON.parse(message); } catch (e) {}
+        var text = res.message
+            ? 'خطأ في الرفع: ' + res.message
+            : 'خطأ في الرفع — ستُستأنف المحاولة تلقائياً عند عودة الاتصال';
+        $('#upload-status').removeClass('text-success').addClass('text-danger').text(text);
         toastr.error('خطأ في رفع الملف');
     });
 
-    // Auto-retry on reconnect
+    // Resume after a longer outage: errored chunks are not picked up by upload(), so retry the file
     window.addEventListener('online', function () {
         if (r.isUploading()) return;
         var files = r.files;
         if (files.length && !files[0].isComplete()) {
             toastr.info('تمت استعادة الاتصال — استئناف الرفع');
-            r.upload();
+            files[0].retry();
         }
     });
 })();

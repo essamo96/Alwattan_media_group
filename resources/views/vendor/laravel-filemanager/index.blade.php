@@ -296,8 +296,10 @@
       headers: {
         'Authorization': 'Bearer ' + getUrlParam('token')
       },
-      acceptedFiles: "{{ implode(',', $helper->availableMimeTypes()) }}",
-      maxFilesize: ({{ $helper->maxUploadSize() }} / 1000)
+      {{-- (array)/(int) guards: a stale or partial config/lfm.php on the server returns null here,
+           which crashes implode() under PHP 8 and would print "( / 1000)" (a JS syntax error) --}}
+      acceptedFiles: "{{ implode(',', (array) $helper->availableMimeTypes()) }}",
+      maxFilesize: ({{ (int) ($helper->maxUploadSize() ?: 50000) }} / 1000)
     }
   </script>
 </body>
