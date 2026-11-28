@@ -226,6 +226,7 @@ class ProcessEncryptedMediaJob implements ShouldQueue
         $dirs = array_merge($dirs, [
             '/usr/local/bin', '/usr/bin', '/bin', '/opt/bin', '/snap/bin',
             $home !== '' ? $home . '/bin' : null,
+            storage_path('app/bin'),
             base_path('bin'),
             'C:/laragon/bin/ffmpeg',
             'C:/laragon/bin/' . $name,
@@ -243,9 +244,37 @@ class ProcessEncryptedMediaJob implements ShouldQueue
         }
 
         throw new \RuntimeException(
-            "برنامج {$name} غير موجود على السيرفر. ثبّته أو ارفع نسخة static منه، "
-            . 'ثم ضع مساره الكامل في .env (FFMPEG_BIN / FFPROBE_BIN).'
+            "برنامج {$name} غير موجود أو لا يمكن الوصول إليه. " . self::describePath($configured)
+            . ' ضع نسخة static منه في storage/app/bin داخل المشروع، أو ضع مساره الكامل في .env (FFMPEG_BIN / FFPROBE_BIN).'
         );
+    }
+
+    /** Explains why a configured binary path was rejected (shown to the admin). */
+    private static function describePath(string $path): string
+    {
+        if ($path === '' || !(str_contains($path, '/') || str_contains($path, '\\'))) {
+            return "لم يُحدَّد مسار كامل (القيمة الحالية: '{$path}').";
+        }
+
+        $basedir = (string) ini_get('open_basedir');
+        if ($basedir !== '') {
+            $allowed = false;
+            foreach (explode(PATH_SEPARATOR, $basedir) as $dir) {
+                if ($dir !== '' && str_starts_with($path, rtrim($dir, '/'))) {
+                    $allowed = true;
+                    break;
+                }
+            }
+            if (!$allowed) {
+                return "المسار {$path} خارج المجلدات المسموحة لـ PHP على هذا السيرفر (open_basedir: {$basedir}).";
+            }
+        }
+
+        if (!@file_exists($path)) {
+            return "المسار {$path} غير موجود.";
+        }
+
+        return "المسار {$path} موجود لكنه غير قابل للتنفيذ (نفّذ chmod +x عليه).";
     }
 
     private static function isRunnable(string $path): bool

@@ -34,3 +34,5 @@ public/assets/admin/تسجيلات_الدورة_2026-08-07_22-54.xls
 .claude
 # ملفات تثبيت/برامج كبيرة لا يجب رفعها للمستودع (تتجاوز حد GitHub 100MB)
 *.exe
+# ffmpeg/ffprobe static binaries placed on the server for media encryption
+/storage/app/bin
