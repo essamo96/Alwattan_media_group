@@ -19,7 +19,7 @@
     <div class="card-header"><div class="card-title">إضافة وسيط رقمي</div></div>
     <div class="card-body">
         @include('admin.layout.error')
-        <form method="post" action="" id="media-item-form">
+        <form method="post" action="" id="media-item-form" enctype="multipart/form-data">
             @csrf
             <ul class="nav nav-tabs nav-line-tabs mb-5 fs-6">
                 <li class="nav-item"><a class="nav-link active" data-bs-toggle="tab" href="#tab_ar">العربية</a></li>
@@ -103,31 +103,14 @@
                         </div>
                     </div>
 
-                    @include('admin.partials.image-picker', [
+                    @include('admin.partials.image-upload', [
                         'name' => 'thumbnail',
                         'label' => 'الصورة المصغّرة / الغلاف',
-                        'value' => old('thumbnail'),
+                        'value' => old('thumbnail_existing'),
                         'fallbackFolder' => 'uploads/digital_media',
-                        'help' => 'اختر صورة من مدير ملفات Metronic أو ارفع صورة جديدة، مع إمكانية إنشاء مجلدات وتنظيم مكتبة الإعلام الرقمي.',
+                        'help' => 'ارفع صورة الغلاف مباشرة من جهازك (JPG / PNG / WEBP / GIF — حتى 5MB).',
                         'sizeClass' => 'w-150px h-150px',
                     ])
-
-                    <div class="row mb-5">
-                        <label class="col-md-3 col-form-label">مكتبة الإعلام</label>
-                        <div class="col-md-6">
-                            <div class="d-flex flex-wrap gap-2">
-                                <button type="button" class="btn btn-light-primary" id="dm_library_images_lfm" data-lfm-open="1" data-lfm-type="image" data-input="thumbnail_path" data-preview="thumbnail_preview">
-                                    <i class="ki-duotone ki-picture fs-2"><span class="path1"></span><span class="path2"></span></i>
-                                    إدارة الصور والأغلفة
-                                </button>
-                                <button type="button" class="btn btn-light-info" id="dm_library_files_lfm" data-lfm-open="1" data-lfm-type="file">
-                                    <i class="ki-duotone ki-folder fs-2"><span class="path1"></span><span class="path2"></span></i>
-                                    إدارة الملفات والمجلدات
-                                </button>
-                            </div>
-                            <div class="form-text mt-2">افتح مدير ملفات Metronic لإنشاء مجلدات، رفع ملفات، وتنظيم محتوى الإعلام الرقمي.</div>
-                        </div>
-                    </div>
                 </div>
 
                 <div class="tab-pane fade" id="tab_meta">

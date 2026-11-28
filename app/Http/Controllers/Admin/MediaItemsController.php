@@ -225,7 +225,7 @@ class MediaItemsController extends AdminController
     {
         $data = $request->only([
             'category_id', 'title_ar', 'title_en', 'description_ar', 'description_en',
-            'source_type', 'external_url', 'media_type', 'raw_file_path', 'thumbnail',
+            'source_type', 'external_url', 'media_type', 'raw_file_path',
             'duration', 'price', 'sort_order', 'status',
         ]);
 
@@ -242,7 +242,7 @@ class MediaItemsController extends AdminController
             'media_type' => 'required|in:video,audio',
             'external_url' => 'nullable|required_if:source_type,external|url|max:1000',
             'raw_file_path' => 'nullable|string|max:500',
-            'thumbnail' => 'nullable|string|max:500',
+            'thumbnail' => 'nullable|image|mimes:jpeg,jpg,png,webp,gif|max:5120',
             'price' => 'nullable|numeric|min:0',
             'sort_order' => 'nullable|integer',
             'status' => 'nullable|in:draft,processing,published,failed',
@@ -252,7 +252,7 @@ class MediaItemsController extends AdminController
             $rules['raw_file_path'] = 'required|string|max:500';
         }
 
-        $validator = Validator::make($data, $rules);
+        $validator = Validator::make($request->all(), $rules);
 
         $redirectRoute = $encryptedId
             ? route('digital_media.items.edit', ['id' => $encryptedId])
@@ -268,8 +268,25 @@ class MediaItemsController extends AdminController
             unset($data['raw_file_path']);
         }
 
-        if (!empty($data['thumbnail'])) {
-            $data['thumbnail'] = MediaUpload::normalizeLfmPath($data['thumbnail']);
+        // Direct thumbnail upload (no LFM). Keep current image if none uploaded.
+        $existingThumb = $existing->thumbnail ?? null;
+        if ($request->boolean('thumbnail_remove')) {
+            $data['thumbnail'] = null;
+        } else {
+            $imported = MediaUpload::importFromRequest(
+                $request,
+                'thumbnail',
+                'uploads/digital_media',
+                'path',
+                $existingThumb
+            );
+            if ($imported !== null) {
+                $data['thumbnail'] = $imported;
+            } elseif ($existingThumb) {
+                $data['thumbnail'] = $existingThumb;
+            } else {
+                unset($data['thumbnail']);
+            }
         }
 
         $tagIds = array_values(array_filter(array_map('intval', (array) $request->get('tags', []))));

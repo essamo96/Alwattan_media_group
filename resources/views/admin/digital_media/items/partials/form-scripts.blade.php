@@ -1,15 +1,6 @@
 <script src="https://cdn.jsdelivr.net/npm/resumablejs@1.1.0/resumable.min.js"></script>
 <script>
 (function () {
-    // Ensure Metronic LFM pickers are bound (also after switching tabs)
-    function bindFileManagers() {
-        if (window.AdminMedia && typeof AdminMedia.initFileManagers === 'function') {
-            AdminMedia.initFileManagers();
-        }
-    }
-    bindFileManagers();
-    $('a[data-bs-toggle="tab"]').on('shown.bs.tab', bindFileManagers);
-
     function toggleSource() {
         var source = $('input[name="source_type"]:checked').val();
         if (source === 'external') {
