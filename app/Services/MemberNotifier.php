@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Events\MemberPortalAlert;
 use App\Models\Member;
 use App\Notifications\PortalDatabaseNotification;
+use Illuminate\Support\Str;
 
 /**
  * One call = stored notification (notification centre) + live alert
@@ -21,14 +22,16 @@ class MemberNotifier
         string $messageEn,
         ?string $url = null
     ): void {
+        $notification = new PortalDatabaseNotification($type, $titleAr, $titleEn, $messageAr, $messageEn, $url);
+        // NotificationSender keeps a pre-set id, so the live alert can link to this exact row
+        $notification->id = (string) Str::uuid();
+
         try {
-            $member->notify(new PortalDatabaseNotification($type, $titleAr, $titleEn, $messageAr, $messageEn, $url));
+            $member->notify($notification);
         } catch (\Throwable $e) {
             report($e);
             return;
         }
-
-        $latestId = $member->notifications()->latest()->value('id');
 
         Realtime::dispatch(new MemberPortalAlert(
             $member->id,
@@ -39,7 +42,7 @@ class MemberNotifier
             $messageEn,
             $url,
             $member->unreadNotifications()->count(),
-            $latestId ? route('portal.notifications.open', $latestId) : null
+            route('portal.notifications.open', $notification->id)
         ));
     }
 }

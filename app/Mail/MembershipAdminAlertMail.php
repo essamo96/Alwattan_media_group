@@ -17,7 +17,7 @@ class MembershipAdminAlertMail extends Mailable
 
     public function build()
     {
-        return $this->subject('طلب عضوية جديد — ' . $this->member->name)
+        return $this->subject('New membership request — ' . $this->member->name)
             ->view('emails.membership.admin_alert');
     }
 }

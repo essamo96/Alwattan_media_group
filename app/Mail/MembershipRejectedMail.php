@@ -17,7 +17,7 @@ class MembershipRejectedMail extends Mailable
 
     public function build()
     {
-        return $this->subject('تم رفض طلب العضوية / Membership Request Rejected')
+        return $this->subject('An update on your membership request — Alwattan Media Group')
             ->view('emails.membership.rejected');
     }
 }

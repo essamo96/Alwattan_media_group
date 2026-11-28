@@ -20,7 +20,7 @@ class MembershipApprovedMail extends Mailable
 
     public function build()
     {
-        return $this->subject('تم قبول عضويتك / Membership Approved')
+        return $this->subject('Your membership has been approved — Alwattan Media Group')
             ->view('emails.membership.approved');
     }
 }

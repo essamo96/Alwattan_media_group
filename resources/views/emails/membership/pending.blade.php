@@ -1,17 +1,13 @@
-<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"><title>Membership Pending</title></head>
-<body style="font-family:Arial,sans-serif;line-height:1.6;color:#222;">
-    <div dir="rtl" style="margin-bottom:24px;">
-        <h2>مرحباً {{ $member->name }}</h2>
-        <p>تم استلام طلب عضويتك في مجموعة الوطن الإعلامية وهو الآن <strong>قيد المراجعة</strong>.</p>
-        <p>سنُعلمك عبر البريد الإلكتروني فور اتخاذ القرار.</p>
-    </div>
-    <hr>
-    <div dir="ltr">
-        <h2>Hello {{ $member->name }}</h2>
-        <p>Your membership request for Alwattan Media Group has been received and is <strong>pending review</strong>.</p>
-        <p>We will email you once a decision is made.</p>
-    </div>
-</body>
-</html>
+@extends('emails.layouts.master')
+
+@section('title', 'Membership request received')
+@section('preheader', 'Your membership request for Alwattan Media Group is under review.')
+@section('eyebrow', 'Membership')
+@section('heading', 'Your request has been received')
+
+@section('content')
+    <p style="margin:0 0 16px 0;font-size:16px;line-height:26px;color:#1c2434;">Dear {{ $member->name }},</p>
+    <p style="margin:0 0 16px 0;font-size:16px;line-height:26px;color:#1c2434;">Thank you for your interest in Alwattan Media Group. We have received your application for membership, and it is now with our editorial team for review.</p>
+    <p style="margin:0 0 16px 0;font-size:16px;line-height:26px;color:#1c2434;">You do not need to take any further action at this stage. We will write to you at this address as soon as a decision has been made.</p>
+    <p style="margin:24px 0 0 0;font-size:16px;line-height:26px;color:#1c2434;">With regards,<br><strong style="color:#213478;">Alwattan Media Group</strong></p>
+@endsection

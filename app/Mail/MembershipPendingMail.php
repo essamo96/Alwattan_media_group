@@ -17,7 +17,7 @@ class MembershipPendingMail extends Mailable
 
     public function build()
     {
-        return $this->subject('طلب العضوية مستلم / Membership Request Received')
+        return $this->subject('Your membership request has been received — Alwattan Media Group')
             ->view('emails.membership.pending');
     }
 }

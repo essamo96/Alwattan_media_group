@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers\Admin;
 
+use App\Mail\PurchaseRequestUpdatedMail;
 use App\Models\MediaPurchaseRequest;
 use App\Services\MemberNotifier;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Validator;
 use Yajra\DataTables\Facades\DataTables;
 
@@ -58,10 +60,13 @@ class MediaPurchaseRequestsController extends AdminController
             return response()->json(['status' => 'error', 'message' => $validator->errors()->first()]);
         }
 
-        $row = MediaPurchaseRequest::with('member')->find($id);
+        $row = MediaPurchaseRequest::with(['member', 'mediaItem'])->find($id);
         if (!$row) {
             return response()->json(['status' => 'error', 'message' => self::NOT_FOUND]);
         }
+
+        $previousStatus = $row->status;
+        $previousNote = (string) $row->admin_note;
 
         $row->update([
             'status' => $request->get('status'),
@@ -69,6 +74,8 @@ class MediaPurchaseRequestsController extends AdminController
             'reviewed_by' => auth('admin')->id(),
             'reviewed_at' => now(),
         ]);
+
+        $changed = $previousStatus !== $row->status || $previousNote !== (string) $row->admin_note;
 
         if ($row->member) {
             $labels = [
@@ -89,6 +96,14 @@ class MediaPurchaseRequestsController extends AdminController
                 $row->admin_note ?: $label['en'],
                 $url
             );
+
+            if ($changed && $row->member->email) {
+                try {
+                    Mail::to($row->member->email)->send(new PurchaseRequestUpdatedMail($row, $url));
+                } catch (\Throwable $e) {
+                    report($e);
+                }
+            }
         }
 
         return response()->json([

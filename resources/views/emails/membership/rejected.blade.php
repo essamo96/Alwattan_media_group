@@ -1,21 +1,23 @@
-<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"><title>Membership Rejected</title></head>
-<body style="font-family:Arial,sans-serif;line-height:1.6;color:#222;">
-    <div dir="rtl" style="margin-bottom:24px;">
-        <h2>مرحباً {{ $member->name }}</h2>
-        <p>نأسف لإبلاغك بأن طلب العضوية قد تم <strong>رفضه</strong>.</p>
-        @if($member->rejection_reason)
-            <p><strong>السبب:</strong> {{ $member->rejection_reason }}</p>
-        @endif
-    </div>
-    <hr>
-    <div dir="ltr">
-        <h2>Hello {{ $member->name }}</h2>
-        <p>We regret to inform you that your membership request has been <strong>rejected</strong>.</p>
-        @if($member->rejection_reason)
-            <p><strong>Reason:</strong> {{ $member->rejection_reason }}</p>
-        @endif
-    </div>
-</body>
-</html>
+@extends('emails.layouts.master')
+
+@section('title', 'Membership request update')
+@section('preheader', 'An update on your membership request to Alwattan Media Group.')
+@section('eyebrow', 'Membership')
+@section('heading', 'An update on your request')
+
+@section('content')
+    <p style="margin:0 0 16px 0;font-size:16px;line-height:26px;color:#1c2434;">Dear {{ $member->name }},</p>
+    <p style="margin:0 0 16px 0;font-size:16px;line-height:26px;color:#1c2434;">Thank you for applying for membership of Alwattan Media Group. After careful review, we are unable to approve your request at this time.</p>
+    @if($member->rejection_reason)
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 16px 0;border:1px solid #d5deec;border-radius:8px;background-color:#f7f9fc;">
+            <tr>
+                <td style="padding:16px 18px;font-family:Arial,Helvetica,sans-serif;">
+                    <div style="font-size:12px;line-height:16px;font-weight:700;letter-spacing:1.1px;text-transform:uppercase;color:#0077ff;margin:0 0 8px 0;">Reason</div>
+                    <div style="font-size:15px;line-height:24px;color:#1c2434;">{{ $member->rejection_reason }}</div>
+                </td>
+            </tr>
+        </table>
+    @endif
+    <p style="margin:0 0 16px 0;font-size:16px;line-height:26px;color:#1c2434;">Should your circumstances change, you are welcome to submit a new application. We appreciate the time you gave to this request.</p>
+    <p style="margin:24px 0 0 0;font-size:16px;line-height:26px;color:#1c2434;">With regards,<br><strong style="color:#213478;">Alwattan Media Group</strong></p>
+@endsection
