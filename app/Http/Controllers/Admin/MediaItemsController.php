@@ -61,6 +61,7 @@ class MediaItemsController extends AdminController
         $datatable->editColumn('status', function ($row) {
             return view('admin.digital_media.items.parts.status', [
                 'status' => $row->status,
+                'error' => $row->processing_error,
             ])->render();
         });
 
@@ -100,14 +101,14 @@ class MediaItemsController extends AdminController
 
         $item->tags()->sync($tagIds);
 
+        $processingError = null;
         if ($item->source_type === 'upload' && !empty($item->raw_file_path)) {
-            $item->update(['status' => 'processing']);
-            ProcessEncryptedMediaJob::dispatch($item->id);
+            $processingError = $this->startProcessing($item);
         } elseif ($item->source_type === 'external') {
             $item->update(['status' => 'published']);
         }
 
-        $request->session()->flash('success', self::INSERT_SUCCESS_MESSAGE);
+        $this->flashSaved($request, self::INSERT_SUCCESS_MESSAGE, $processingError);
         return redirect(route('digital_media.items.view'));
     }
 
@@ -166,14 +167,15 @@ class MediaItemsController extends AdminController
 
         $info->tags()->sync($tagIds);
 
+        $processingError = null;
         if ($shouldProcess) {
-            $info->update(['status' => 'processing', 'hls_playlist_path' => null, 'encryption_key_path' => null]);
-            ProcessEncryptedMediaJob::dispatch($info->id);
+            $info->update(['hls_playlist_path' => null, 'encryption_key_path' => null]);
+            $processingError = $this->startProcessing($info);
         } elseif ($info->source_type === 'external' && $info->status === 'draft') {
             $info->update(['status' => 'published']);
         }
 
-        $request->session()->flash('success', self::UPDATE_SUCCESS);
+        $this->flashSaved($request, self::UPDATE_SUCCESS, $processingError);
         return redirect(route('digital_media.items.view'));
     }
 
@@ -304,5 +306,33 @@ class MediaItemsController extends AdminController
         if ($disk->exists($hlsDir)) {
             $disk->deleteDirectory($hlsDir);
         }
+    }
+
+    /**
+     * Queue (or, with QUEUE_DRIVER=sync, run) the HLS encryption job.
+     * Returns the failure reason when processing could not run, so the admin sees it.
+     */
+    private function startProcessing(MediaItem $item): ?string
+    {
+        if ($problem = ProcessEncryptedMediaJob::environmentProblem()) {
+            // no point dispatching: the raw file stays, the item can be re-processed later
+            $item->update(['status' => 'failed', 'processing_error' => $problem]);
+            return $problem;
+        }
+
+        $item->update(['status' => 'processing', 'processing_error' => null]);
+        ProcessEncryptedMediaJob::dispatch($item->id);
+
+        $item->refresh();
+        return $item->status === 'failed' ? ($item->processing_error ?: 'فشلت معالجة الملف') : null;
+    }
+
+    private function flashSaved(Request $request, string $successMessage, ?string $processingError): void
+    {
+        if ($processingError) {
+            $request->session()->flash('warning', 'تم حفظ المحتوى، لكن تعذّرت معالجة الفيديو: ' . $processingError);
+            return;
+        }
+        $request->session()->flash('success', $successMessage);
     }
 }

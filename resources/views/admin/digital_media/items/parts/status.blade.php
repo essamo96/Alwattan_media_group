@@ -6,5 +6,9 @@
         'failed' => ['label' => 'فشل', 'class' => 'badge-light-danger'],
     ];
     $meta = $map[$status] ?? ['label' => $status, 'class' => 'badge-light-dark'];
+    $error = ($status === 'failed' && !empty($error ?? null)) ? $error : null;
 @endphp
-<span class="badge {{ $meta['class'] }}">{{ $meta['label'] }}</span>
+<span class="badge {{ $meta['class'] }}" @if($error) title="{{ $error }}" @endif>{{ $meta['label'] }}</span>
+@if($error)
+    <div class="text-danger fs-8 mt-1 mw-250px text-wrap">{{ \Illuminate\Support\Str::limit($error, 140) }}</div>
+@endif

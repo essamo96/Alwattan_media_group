@@ -29,6 +29,7 @@ class MediaItem extends Model
         'price',
         'sort_order',
         'status',
+        'processing_error',
         'views_count',
     ];
 
