@@ -204,5 +204,5 @@
             </div>
         </div>
     </div>
-    <a href="#" id="back-to-top" class="custom-1"></a>
+    <a href="#" id="back-to-top" class="custom-1">Made by <span>Essam Helewa</span></a>
 </footer>
