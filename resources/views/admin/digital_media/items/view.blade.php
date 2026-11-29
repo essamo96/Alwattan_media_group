@@ -35,6 +35,10 @@
                 <option value="published">منشور</option>
                 <option value="failed">فشل</option>
             </select>
+            <label class="form-check form-check-sm form-check-custom form-check-solid mb-0">
+                <input class="form-check-input" type="checkbox" id="hero_only" value="1">
+                <span class="form-check-label fs-7">سلايدر الواجهة فقط</span>
+            </label>
         </div>
         @can('admin.digital_media_items.add')
         <div class="card-toolbar">
@@ -46,17 +50,18 @@
     </div>
     <div class="card-body pt-0">
         @include('admin.layout.error')
-        <p class="text-muted fs-7 mb-4">اسحب الصفوف لإعادة الترتيب (SortableJS).</p>
+        <p class="text-muted fs-7 mb-4" id="media-sort-hint">اسحب المقبض لترتيب الظهور في قوائم الوسائط. رقم «الظهور» لقائمة الموقع، ورقم «السلايدر» لترتيب فيديوهات الواجهة. الرقم الأصغر يظهر أولاً، ويُحفظ مباشرة.</p>
         <table class="table align-middle table-row-dashed table-hover fs-6 gy-5" id="media_items_table">
             <thead>
                 <tr class="text-start text-gray-400 fw-bold fs-7 text-uppercase gs-0">
                     <th></th>
-                    <th>#</th>
+                    <th>الغلاف</th>
                     <th>العنوان</th>
                     <th>التصنيف</th>
                     <th>النوع</th>
                     <th>المصدر</th>
                     <th>الحالة</th>
+                    <th>الترتيب</th>
                     <th class="text-end">الأوامر</th>
                 </tr>
             </thead>
@@ -102,46 +107,75 @@ $(document).ready(function () {
                 d.name = $('input[name="name"]').val();
                 d.category_id = $('select[name="category_id"]').val();
                 d.status = $('select[name="status"]').val();
+                d.hero_only = $('#hero_only').is(':checked') ? 1 : 0;
             }
         },
-        order: [],
+        ordering: false,
         columnDefs: [{ targets: "_all", defaultContent: "" }],
         columns: [
             { data: "sort_handle", orderable: false, searchable: false, width: "40px" },
-            { data: "", orderable: false, searchable: false },
+            { data: "thumbnail", orderable: false, searchable: false, width: "100px" },
             { data: "title_ar" },
             { data: "category" },
             { data: "media_type" },
             { data: "source_type" },
             { data: "status" },
+            { data: "ordering", orderable: false, searchable: false },
             { data: "actions", orderable: false, searchable: false }
         ],
         drawCallback: function () {
-            oTable.column(1).nodes().each(function (cell, i) {
-                cell.innerHTML = (parseInt(oTable.page.info().start)) + i + 1;
-            });
             if (window.KTMenu) { KTMenu.createInstances(); }
             initSortable();
         }
     });
 
+    function sortField() {
+        return $('#hero_only').is(':checked') ? 'hero_sort_order' : 'sort_order';
+    }
+
     function initSortable() {
         var el = document.getElementById('media_items_sortable');
-        if (!el) return;
+        if (!el || typeof Sortable === 'undefined') return;
         if (el._sortable) { el._sortable.destroy(); }
         el._sortable = Sortable.create(el, {
             handle: '.sort-handle',
             animation: 150,
-            onEnd: function () {
+            onEnd: function (evt) {
+                if (evt.oldIndex === evt.newIndex) return;
                 var order = [];
                 $('#media_items_sortable .sort-handle').each(function () {
                     order.push($(this).data('id'));
                 });
-                $.post("{{ route('digital_media.items.sort') }}", { order: order })
-                    .done(function (data) { toastr[data.status](data.message); });
+                $.post("{{ route('digital_media.items.sort') }}", {
+                    order: order,
+                    field: sortField(),
+                    start: oTable.page.info().start
+                }).done(function (data) {
+                    toastr[data.status](data.message);
+                    if (data.status === 'success') oTable.draw(false);
+                });
             }
         });
     }
+
+    $('#hero_only').on('change', function () {
+        $('#media-sort-hint').text(this.checked
+            ? 'تعرض فيديوهات السلايدر فقط. اسحب الصفوف أو غيّر رقم «السلايدر»؛ الأصغر يظهر أولاً في الواجهة.'
+            : 'اسحب المقبض لترتيب الظهور في قوائم الوسائط. رقم «الظهور» لقائمة الموقع، ورقم «السلايدر» لترتيب فيديوهات الواجهة. الرقم الأصغر يظهر أولاً، ويُحفظ مباشرة.');
+        oTable.page.len(this.checked ? 100 : 25).draw();
+    });
+
+    $(document).on('change', '.media-order-input', function () {
+        var $input = $(this);
+        $.post("{{ route('digital_media.items.sort') }}", {
+            id: $input.data('id'),
+            field: $input.data('field'),
+            value: $input.val()
+        }).done(function (data) {
+            toastr[data.status](data.message);
+            if (data.status === 'success') oTable.draw(false);
+        });
+    });
 
     $('.searchable, .searchable-select').on('input change', function (e) { e.preventDefault(); oTable.draw(); });
     $(document).on('click', ".delete", function () {

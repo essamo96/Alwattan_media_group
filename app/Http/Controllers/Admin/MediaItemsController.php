@@ -42,7 +42,11 @@ class MediaItemsController extends AdminController
         $status = $request->get('status');
         $categoryId = $request->get('category_id');
 
-        $rows = (new MediaItem())->getSearch($title, $status, $categoryId);
+        $heroReady = Schema::hasColumn('media_items', 'show_in_hero_slider');
+        $heroOnly = $heroReady && $request->boolean('hero_only');
+        $rows = (new MediaItem())->getSearch($title, $status, $categoryId, $heroOnly);
+        $canOrder = auth()->user()->can('admin.digital_media_items.sort')
+            || auth()->user()->can('admin.digital_media_items.edit');
 
         $datatable = DataTables::of($rows);
 
@@ -77,15 +81,36 @@ class MediaItemsController extends AdminController
             ])->render();
         });
 
-        $datatable->addColumn('sort_handle', function ($row) {
-            return '<span class="btn btn-sm btn-light sort-handle cursor-move" data-id="' . e(Crypt::encrypt($row->id)) . '"><i class="ki-duotone ki-abstract-14 fs-4"><span class="path1"></span><span class="path2"></span></i></span>';
+        $datatable->addColumn('thumbnail', function ($row) {
+            return view('admin.digital_media.items.parts.thumbnail', [
+                'url' => $row->thumbnail ? $row->thumbnailUrl() : null,
+                'edit' => route('digital_media.items.edit', ['id' => rawurlencode(Crypt::encrypt($row->id))]),
+            ])->render();
+        });
+
+        $datatable->addColumn('sort_handle', function ($row) use ($canOrder) {
+            if (!$canOrder) {
+                return '';
+            }
+            return '<span class="btn btn-sm btn-light sort-handle" data-id="' . e(Crypt::encrypt($row->id)) . '" title="اسحب للترتيب" style="cursor:grab"><i class="ki-duotone ki-abstract-14 fs-4"><span class="path1"></span><span class="path2"></span></i></span>';
+        });
+
+        $datatable->addColumn('ordering', function ($row) use ($canOrder, $heroReady) {
+            return view('admin.digital_media.items.parts.ordering', [
+                'id' => Crypt::encrypt($row->id),
+                'sort' => (int) $row->sort_order,
+                'hero' => (int) ($row->hero_sort_order ?? 0),
+                'inHero' => $heroReady && (bool) $row->show_in_hero_slider,
+                'heroReady' => $heroReady,
+                'canOrder' => $canOrder,
+            ])->render();
         });
 
         $datatable->addColumn('actions', function ($row) {
             return view('admin.digital_media.items.parts.actions', ['id' => $row->id])->render();
         });
 
-        $datatable->rawColumns(['title_ar', 'status', 'sort_handle', 'actions']);
+        $datatable->rawColumns(['title_ar', 'status', 'thumbnail', 'sort_handle', 'ordering', 'actions']);
         return $datatable->make(true);
     }
 
@@ -233,18 +258,40 @@ class MediaItemsController extends AdminController
 
     public function postSort(Request $request)
     {
+        $field = $request->input('field') === 'hero_sort_order' ? 'hero_sort_order' : 'sort_order';
+        if ($field === 'hero_sort_order' && !Schema::hasColumn('media_items', 'hero_sort_order')) {
+            return response()->json(['status' => 'error', 'message' => 'ترتيب السلايدر غير مفعّل بعد. نفّذ ترحيل قاعدة البيانات ثم أعد المحاولة.']);
+        }
+
+        $singleId = $request->input('id');
+        if ($singleId) {
+            try {
+                $id = Crypt::decrypt($singleId);
+            } catch (DecryptException $e) {
+                return response()->json(['status' => 'error', 'message' => 'Error Decode']);
+            }
+            $item = MediaItem::find($id);
+            if (!$item) {
+                return response()->json(['status' => 'error', 'message' => self::NOT_FOUND]);
+            }
+            $value = max(0, min(9999, (int) $request->input('value', 0)));
+            $item->update([$field => $value]);
+            return response()->json(['status' => 'success', 'message' => self::UPDATE_SUCCESS]);
+        }
+
         $order = $request->get('order', []);
         if (!is_array($order) || empty($order)) {
             return response()->json(['status' => 'error', 'message' => self::EXECUTION_ERROR]);
         }
 
+        $start = max(0, (int) $request->input('start', 0));
         foreach ($order as $index => $encryptedId) {
             try {
                 $id = Crypt::decrypt($encryptedId);
             } catch (DecryptException $e) {
                 continue;
             }
-            MediaItem::where('id', $id)->update(['sort_order' => (int) $index + 1]);
+            MediaItem::where('id', $id)->update([$field => $start + (int) $index + 1]);
         }
 
         return response()->json(['status' => 'success', 'message' => self::UPDATE_SUCCESS]);

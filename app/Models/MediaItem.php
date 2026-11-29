@@ -148,7 +148,7 @@ class MediaItem extends Model
             ->orderByDesc('id');
     }
 
-    public function getSearch($title = null, $status = null, $categoryId = null)
+    public function getSearch($title = null, $status = null, $categoryId = null, bool $heroOnly = false)
     {
         return $this->newQuery()
             ->with(['category', 'tags'])
@@ -160,7 +160,8 @@ class MediaItem extends Model
             })
             ->when($status, fn ($q) => $q->where('status', $status))
             ->when($categoryId, fn ($q) => $q->where('category_id', $categoryId))
-            ->orderBy('sort_order')
+            ->when($heroOnly, fn ($q) => $q->where('show_in_hero_slider', true)->where('media_type', 'video'))
+            ->when($heroOnly, fn ($q) => $q->orderBy('hero_sort_order'), fn ($q) => $q->orderBy('sort_order'))
             ->orderByDesc('id')
             ->get();
     }
