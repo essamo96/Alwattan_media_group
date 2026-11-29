@@ -46,11 +46,16 @@
 <section id="section-digital-media" class="dm-page" data-bgimage="url({{ asset('assets/front/images/bg/6.png') }}) top right no-repeat">
     <div class="container">
         <div class="dm-filters wow fadeInUp">
-            <a href="{{ route('digital_media.public') }}" class="dm-filter{{ !$current_type ? ' is-active' : '' }}">@lang('site.all')</a>
-            <a href="{{ route('digital_media.public', ['type' => 'podcast']) }}" class="dm-filter{{ $current_type === 'podcast' ? ' is-active' : '' }}">@lang('site.podcast')</a>
-            <a href="{{ route('digital_media.public', ['type' => 'live']) }}" class="dm-filter{{ $current_type === 'live' ? ' is-active' : '' }}">@lang('site.live_stream')</a>
-            <a href="{{ route('digital_media.public', ['type' => 'short_video']) }}" class="dm-filter{{ $current_type === 'short_video' ? ' is-active' : '' }}">@lang('site.short_videos')</a>
-            <a href="{{ route('digital_media.public', ['type' => 'long_video']) }}" class="dm-filter{{ $current_type === 'long_video' ? ' is-active' : '' }}">@lang('site.long_videos')</a>
+            <a href="{{ route('digital_media.public') }}" class="dm-filter{{ !$current_type ? ' is-active' : '' }}">
+                @include('frontend.digital_media.partials.icon', ['name' => 'grid', 'stroke' => '2'])
+                <span>@lang('site.all')</span>
+            </a>
+            @foreach(['podcast' => 'site.podcast', 'live' => 'site.live_stream', 'short_video' => 'site.short_videos', 'long_video' => 'site.long_videos'] as $filterType => $filterLabel)
+                <a href="{{ route('digital_media.public', ['type' => $filterType]) }}" class="dm-filter{{ $current_type === $filterType ? ' is-active' : '' }}">
+                    @include('frontend.digital_media.partials.icon', ['name' => $filterType, 'stroke' => '2'])
+                    <span>@lang($filterLabel)</span>
+                </a>
+            @endforeach
         </div>
 
         @if($tags->count())

@@ -37,7 +37,12 @@
         @endif
     </button>
     <div class="dm-card__body">
-        <span class="dm-card__type">{{ $typeLabel }}</span>
+        <span class="dm-card__type">
+            @if(isset($typeLabels[$type]))
+                @include('frontend.digital_media.partials.icon', ['name' => $type, 'stroke' => '2.1'])
+            @endif
+            <span>{{ $typeLabel }}</span>
+        </span>
         <h4 class="dm-card__title">
             <button type="button" class="dm-open-player" data-media-id="{{ $item->id }}">{{ $item->localizedTitle() }}</button>
         </h4>

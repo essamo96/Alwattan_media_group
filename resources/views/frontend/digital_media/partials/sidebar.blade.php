@@ -1,10 +1,10 @@
 @php
     $featured = $digital_media_featured ?? [];
     $tabs = [
-        'podcast' => ['label' => __('site.podcast'), 'icon' => 'fa-microphone'],
-        'live' => ['label' => __('site.live_stream'), 'icon' => 'fa-rss'],
-        'short_video' => ['label' => __('site.short_videos'), 'icon' => 'fa-flash'],
-        'long_video' => ['label' => __('site.long_videos'), 'icon' => 'fa-film'],
+        'podcast' => ['label' => __('site.podcast')],
+        'live' => ['label' => __('site.live_stream')],
+        'short_video' => ['label' => __('site.short_videos')],
+        'long_video' => ['label' => __('site.long_videos')],
     ];
     // only types that actually have items; the first of THESE is the active tab
     $available = array_values(array_filter(array_keys($tabs), fn ($t) => !empty($featured[$t]) && $featured[$t]->count()));
@@ -31,7 +31,7 @@
                 data-dm-tab="{{ $type }}"
                 role="tab"
                 aria-selected="{{ $type === $activeType ? 'true' : 'false' }}">
-                <i class="fa {{ $tabs[$type]['icon'] }}" aria-hidden="true"></i>
+                @include('frontend.digital_media.partials.icon', ['name' => $type, 'stroke' => '2'])
                 <span>{{ $tabs[$type]['label'] }}</span>
             </button>
         @endforeach

@@ -85,7 +85,7 @@
   cursor: pointer;
   transition: background-color .2s ease, border-color .2s ease, color .2s ease;
 }
-.dm-tab i { font-size: .8rem; line-height: 1; }
+.dm-tab .dm-svg { width: 15px; height: 15px; }
 .dm-tab:hover { border-color: rgba(33, 52, 120, .3); color: var(--dm-primary); }
 .dm-tab.is-active {
   background: var(--dm-primary);
@@ -228,10 +228,14 @@
   padding: 14px 16px 14px;
 }
 .dm-card__type {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
   color: var(--dm-accent);
   font-size: .74rem;
   font-weight: 700;
 }
+.dm-card__type .dm-svg { width: 14px; height: 14px; }
 .dm-card__title {
   margin: 4px 0 6px;
   font-size: 1rem;
@@ -367,6 +371,8 @@
   font-size: .85rem;
   transition: background-color .2s ease, border-color .2s ease, color .2s ease;
 }
+.dm-filter { display: inline-flex; align-items: center; gap: 7px; }
+.dm-filter .dm-svg { width: 16px; height: 16px; }
 .dm-filter.is-active, .dm-filter:hover,
 .dm-tag.is-active, .dm-tag:hover {
   background: var(--dm-primary);

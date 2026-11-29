@@ -15,6 +15,12 @@
         'compass' => '<circle cx="12" cy="12" r="9.5"/><path d="m15.8 8.2-2.1 5.5-5.5 2.1 2.1-5.5z" fill="currentColor" stroke="none"/>',
         'mic' => '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4M8 22h8"/>',
         'lock' => '<rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/>',
+        // content-type icons (one per digital-media section)
+        'podcast' => '<circle cx="12" cy="10" r="2"/><path d="M8.46 13.54a5 5 0 1 1 7.08 0"/><path d="M5.99 16.01a8.5 8.5 0 1 1 12.02 0"/><path d="M12 12v9"/>',
+        'live' => '<circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/><path d="M16.24 7.76a6 6 0 0 1 0 8.48M7.76 16.24a6 6 0 0 1 0-8.48M19.07 4.93a10 10 0 0 1 0 14.14M4.93 19.07a10 10 0 0 1 0-14.14"/>',
+        'short_video' => '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 9.3v5.4l4.3-2.7z" fill="currentColor"/>',
+        'long_video' => '<rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="M7.5 3v18M16.5 3v18M3 7.5h4.5M3 12h18M3 16.5h4.5M16.5 7.5H21M16.5 16.5H21"/>',
+        'grid' => '<rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/>',
     ];
 @endphp
 <svg class="dm-svg {{ $class ?? '' }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="{{ $stroke ?? '1.9' }}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">{!! $dmIcons[$name] ?? '' !!}</svg>
