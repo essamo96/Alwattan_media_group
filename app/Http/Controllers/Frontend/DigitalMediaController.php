@@ -50,7 +50,18 @@ class DigitalMediaController extends Controller
 
         $tags = Tag::orderBy('name_ar')->limit(30)->get();
 
+        // Shared links point here with ?media=ID: give crawlers (WhatsApp, Facebook, X…)
+        // that item's own title, description and branded preview image.
+        $shareItem = null;
+        if ($mediaId = (int) $request->get('media')) {
+            $item = MediaItem::with('category')->where('status', 'published')->find($mediaId);
+            if ($item) {
+                $shareItem = $this->shareMeta($item);
+            }
+        }
+
         return view('frontend.digital_media.index', array_merge(parent::$data, [
+            'share_item' => $shareItem,
             'active_menu' => 'digital_media',
             'categories' => $categories,
             'items' => $items,
@@ -129,6 +140,7 @@ class DigitalMediaController extends Controller
             'favorited' => $favorited,
             'saved' => $saved,
             'is_member' => (bool) $member,
+            'share_url' => route('digital_media.public', ['media' => $item->id]),
             'login_url' => route('portal.login'),
             'register_url' => route('portal.register'),
             'csrf' => csrf_token(),
@@ -358,6 +370,27 @@ class DigitalMediaController extends Controller
                 ->get();
         }
         return $out;
+    }
+
+    /** Open Graph / Twitter card data for a shared media item. */
+    private function shareMeta(MediaItem $item): array
+    {
+        $isEn = app()->getLocale() === 'en';
+        $title = $item->localizedTitle();
+        $description = trim(preg_replace('/\s+/u', ' ', strip_tags((string) ($isEn && $item->description_en ? $item->description_en : $item->description_ar))));
+        $category = optional($item->category)->localizedName();
+        if ($description === '') {
+            $description = trim(($category ? $category . ' — ' : '') . __('site.digital_media'));
+        }
+
+        return [
+            'title' => $title,
+            'description' => Str::limit($description, 200),
+            'url' => route('digital_media.public', ['media' => $item->id]),
+            'image' => \App\Support\MediaShareImage::urlFor($item),
+            'type' => $item->media_type === 'audio' ? 'website' : 'video.other',
+            'category' => $category,
+        ];
     }
 
     private function approvedMember()

@@ -1,6 +1,27 @@
 @extends('frontend.layouts.master')
 
-@section('title', __('site.digital_media') . ' — ' . ($mysettings->{'title_' . trans('site.lang')} ?? ''))
+@section('title', ($share_item['title'] ?? __('site.digital_media')) . ' — ' . ($mysettings->{'title_' . trans('site.lang')} ?? ''))
+
+@if(!empty($share_item))
+@section('og')
+<link rel="canonical" href="{{ $share_item['url'] }}">
+<meta property="og:type" content="{{ $share_item['type'] }}">
+<meta property="og:title" content="{{ $share_item['title'] }}">
+<meta property="og:description" content="{{ $share_item['description'] }}">
+<meta property="og:url" content="{{ $share_item['url'] }}">
+<meta property="og:locale" content="{{ trans('site.lang') === 'en' ? 'en_US' : 'ar_AR' }}">
+<meta property="og:image" content="{{ $share_item['image'] }}">
+<meta property="og:image:secure_url" content="{{ $share_item['image'] }}">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="{{ $share_item['title'] }}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{ $share_item['title'] }}">
+<meta name="twitter:description" content="{{ $share_item['description'] }}">
+<meta name="twitter:image" content="{{ $share_item['image'] }}">
+@endsection
+@endif
 
 @section('css')
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/plyr@3.7.8/dist/plyr.css" />

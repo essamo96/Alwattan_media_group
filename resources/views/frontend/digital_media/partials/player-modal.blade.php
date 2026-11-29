@@ -43,10 +43,41 @@
                     <span class="dm-action__label">@lang('site.comments')</span>
                     <span class="dm-action__count" id="dm-comments-count">0</span>
                 </button>
+                <button type="button" id="dm-modal-share" class="dm-action dm-action--share" aria-expanded="false" aria-controls="dm-share">
+                    @include('frontend.digital_media.partials.icon', ['name' => 'share'])
+                    <span class="dm-action__label">@lang('site.share')</span>
+                </button>
                 <button type="button" id="dm-modal-buy" class="dm-action dm-action--buy d-none" aria-expanded="false" aria-controls="dm-purchase-box">
                     @include('frontend.digital_media.partials.icon', ['name' => 'cart'])
                     <span class="dm-action__label">@lang('site.request_purchase')</span>
                 </button>
+            </div>
+
+            <div id="dm-share" class="dm-share d-none" role="region" aria-label="@lang('site.share')">
+                <div class="dm-share__head">
+                    <span class="dm-share__title">@lang('site.share_this')</span>
+                    <button type="button" class="dm-share__native d-none" data-share="native">
+                        @include('frontend.digital_media.partials.icon', ['name' => 'share'])
+                        @lang('site.share_device')
+                    </button>
+                </div>
+                <div class="dm-share__list">
+                    <a class="dm-share__btn dm-share__btn--whatsapp" data-share="whatsapp" target="_blank" rel="noopener" href="#" title="WhatsApp"><i class="fa fa-whatsapp" aria-hidden="true"></i><span>WhatsApp</span></a>
+                    <a class="dm-share__btn dm-share__btn--facebook" data-share="facebook" target="_blank" rel="noopener" href="#" title="Facebook"><i class="fa fa-facebook" aria-hidden="true"></i><span>Facebook</span></a>
+                    <a class="dm-share__btn dm-share__btn--x" data-share="x" target="_blank" rel="noopener" href="#" title="X">
+                        <svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M18.9 2H22l-6.77 7.74L23.2 22h-6.25l-4.9-6.4L6.45 22H3.33l7.24-8.28L2.9 2h6.4l4.43 5.86L18.9 2zm-1.1 18.1h1.73L8.3 3.8H6.45L17.8 20.1z"/></svg><span>X</span>
+                    </a>
+                    <a class="dm-share__btn dm-share__btn--telegram" data-share="telegram" target="_blank" rel="noopener" href="#" title="Telegram"><i class="fa fa-telegram" aria-hidden="true"></i><span>Telegram</span></a>
+                    <a class="dm-share__btn dm-share__btn--linkedin" data-share="linkedin" target="_blank" rel="noopener" href="#" title="LinkedIn"><i class="fa fa-linkedin" aria-hidden="true"></i><span>LinkedIn</span></a>
+                    <a class="dm-share__btn dm-share__btn--email" data-share="email" href="#" title="@lang('site.share_email')"><i class="fa fa-envelope-o" aria-hidden="true"></i><span>@lang('site.share_email')</span></a>
+                </div>
+                <div class="dm-share__link">
+                    <input type="text" id="dm-share-url" class="dm-share__input" readonly dir="ltr" aria-label="@lang('site.share_link')">
+                    <button type="button" class="dm-btn dm-btn--primary" data-share="copy">
+                        <i class="fa fa-link" aria-hidden="true"></i>
+                        <span>@lang('site.copy_link')</span>
+                    </button>
+                </div>
             </div>
 
             <div id="dm-purchase-box" class="dm-purchase d-none">

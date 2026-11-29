@@ -110,7 +110,10 @@
             hlsInstance = null;
         }
         var stage = $('#dm-player-stage');
-        if (stage) stage.innerHTML = '';
+        if (stage) {
+            stage.innerHTML = '';
+            stage.classList.remove('dm-modal__stage--audio');
+        }
     }
 
     function setupAntiTheft(stage) {
@@ -121,25 +124,65 @@
 
     function stageMessage(html) {
         var stage = $('#dm-player-stage');
-        if (stage) stage.innerHTML = '<div class="dm-audio-shell">' + html + '</div>';
+        if (!stage) return;
+        stage.classList.remove('dm-modal__stage--audio');
+        stage.innerHTML = '<div class="dm-audio-shell">' + html + '</div>';
     }
 
-    function mountHlsPlayer(playlistUrl, isAudio, poster) {
+    // Audio layout: blurred cover backdrop, large cover with an equalizer, title + Plyr bar
+    function audioShellHtml(poster, meta) {
+        var cssUrl = String(poster || '').replace(/["'()\\\s]/g, encodeURIComponent);
+        var mic = '<svg class="dm-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v4M8 22h8"/></svg>';
+        return '<div class="dm-audio">' +
+            (cssUrl ? '<div class="dm-audio__bg" style="background-image:url(' + cssUrl + ')"></div>' : '') +
+            '<div class="dm-audio__inner">' +
+                '<div class="dm-audio__cover">' +
+                    (poster ? '<img src="' + escapeHtml(poster) + '" alt="" oncontextmenu="return false" draggable="false">' : '') +
+                    '<span class="dm-audio__eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>' +
+                '</div>' +
+                '<div class="dm-audio__body">' +
+                    '<span class="dm-audio__kicker">' + mic + escapeHtml((meta && meta.category) || T.audio || '') + '</span>' +
+                    '<h4 class="dm-audio__title">' + escapeHtml((meta && meta.title) || '') + '</h4>' +
+                    '<div class="dm-audio__player" dir="ltr"><audio id="dm-media-el" playsinline controls crossorigin="anonymous"></audio></div>' +
+                '</div>' +
+            '</div>' +
+        '</div>';
+    }
+
+    function mountHlsPlayer(playlistUrl, isAudio, poster, meta) {
         var stage = $('#dm-player-stage');
         destroyPlayer();
 
         if (isAudio) {
-            stage.innerHTML =
-                '<div class="dm-audio-shell">' +
-                '<img src="' + escapeHtml(poster || '') + '" alt="" oncontextmenu="return false">' +
-                '<audio id="dm-media-el" playsinline controls crossorigin="anonymous"></audio>' +
-                '</div>';
+            stage.classList.add('dm-modal__stage--audio');
+            stage.innerHTML = audioShellHtml(poster, meta);
         } else {
             stage.innerHTML = '<video id="dm-media-el" playsinline controls crossorigin="anonymous" poster="' + escapeHtml(poster || '') + '"></video>';
         }
 
         setupAntiTheft(stage);
         var el = $('#dm-media-el');
+
+        var plyrOptions = isAudio
+            ? {
+                controls: ['rewind', 'play', 'fast-forward', 'progress', 'current-time', 'duration', 'mute', 'volume', 'settings'],
+                settings: ['speed'],
+                speed: { selected: 1, options: [0.75, 1, 1.25, 1.5, 2] },
+                seekTime: 10,
+                invertTime: false,
+                keyboard: { focused: true, global: false }
+            }
+            : {
+                controls: ['play-large', 'play', 'progress', 'current-time', 'mute', 'volume', 'fullscreen'],
+                hideControls: false,
+                keyboard: { focused: true, global: false }
+            };
+
+        if (isAudio) {
+            var shell = stage.querySelector('.dm-audio');
+            ['play', 'playing'].forEach(function (ev) { el.addEventListener(ev, function () { shell.classList.add('is-playing'); }); });
+            ['pause', 'ended', 'waiting'].forEach(function (ev) { el.addEventListener(ev, function () { shell.classList.remove('is-playing'); }); });
+        }
 
         if (window.Hls && Hls.isSupported()) {
             hlsInstance = new Hls({
@@ -150,15 +193,11 @@
             hlsInstance.loadSource(playlistUrl);
             hlsInstance.attachMedia(el);
             hlsInstance.on(Hls.Events.MANIFEST_PARSED, function () {
-                plyrInstance = new Plyr(el, {
-                    controls: ['play-large', 'play', 'progress', 'current-time', 'mute', 'volume', 'fullscreen'],
-                    hideControls: false,
-                    keyboard: { focused: true, global: false }
-                });
+                plyrInstance = new Plyr(el, plyrOptions);
             });
         } else if (el.canPlayType('application/vnd.apple.mpegurl')) {
             el.src = playlistUrl;
-            plyrInstance = new Plyr(el);
+            plyrInstance = new Plyr(el, plyrOptions);
         } else {
             stageMessage('<p>HLS not supported in this browser</p>');
         }
@@ -202,6 +241,7 @@
         currentId = null;
         currentData = null;
         togglePurchase(false);
+        toggleShare(false);
         resetReply();
         if (lastFocus && lastFocus.focus) lastFocus.focus();
     }
@@ -347,6 +387,72 @@
         }
     }
 
+    // ------------------------------------------------------------ share
+    var SHARE_POPUP = { facebook: 1, x: 1, linkedin: 1 };
+
+    function shareInfo(data) {
+        data = data || currentData || {};
+        var url = data.share_url || (BASE + '?media=' + (data.id || currentId));
+        var title = data.title || document.title;
+        var text = CFG.siteName ? title + ' | ' + CFG.siteName : title;
+        return { url: url, title: title, text: text };
+    }
+
+    function buildShare(data) {
+        var info = shareInfo(data);
+        var enc = encodeURIComponent;
+        var links = {
+            whatsapp: 'https://wa.me/?text=' + enc(info.text + '\n' + info.url),
+            facebook: 'https://www.facebook.com/sharer/sharer.php?u=' + enc(info.url),
+            x: 'https://twitter.com/intent/tweet?text=' + enc(info.text) + '&url=' + enc(info.url),
+            telegram: 'https://t.me/share/url?url=' + enc(info.url) + '&text=' + enc(info.text),
+            linkedin: 'https://www.linkedin.com/sharing/share-offsite/?url=' + enc(info.url),
+            email: 'mailto:?subject=' + enc(info.title) + '&body=' + enc(info.text + '\n\n' + info.url)
+        };
+        $all('#dm-share [data-share]').forEach(function (el) {
+            var key = el.getAttribute('data-share');
+            if (links[key]) el.setAttribute('href', links[key]);
+        });
+        var input = $('#dm-share-url');
+        if (input) input.value = info.url;
+        var native = $('#dm-share [data-share="native"]');
+        if (native) native.classList.toggle('d-none', !navigator.share);
+        toggleShare(false);
+    }
+
+    function toggleShare(open) {
+        var box = $('#dm-share');
+        var btn = $('#dm-modal-share');
+        if (!box) return;
+        box.classList.toggle('d-none', !open);
+        if (btn) {
+            btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            btn.classList.toggle('is-active', !!open);
+        }
+    }
+
+    function nativeShare() {
+        var info = shareInfo();
+        return navigator.share({ title: info.title, text: info.text, url: info.url }).catch(function () {});
+    }
+
+    function copyShareLink() {
+        var info = shareInfo();
+        var done = function () { toast(T.linkCopied, 'success'); };
+        if (navigator.clipboard && window.isSecureContext) {
+            navigator.clipboard.writeText(info.url).then(done).catch(fallback);
+        } else {
+            fallback();
+        }
+        function fallback() {
+            var input = $('#dm-share-url');
+            if (!input) return;
+            input.focus();
+            input.select();
+            try { document.execCommand('copy'); done(); } catch (e) { /* user can copy manually */ }
+        }
+    }
+
     // -------------------------------------------------------- fill modal
     function fillModal(data) {
         currentData = data;
@@ -388,13 +494,18 @@
         renderComments(data.comments || []);
         setCommentsCount(data.comments_count != null ? data.comments_count : (data.comments || []).length);
 
+        buildShare(data);
+        var dialog = $('.dm-modal__dialog');
+        if (dialog) dialog.classList.toggle('is-audio', data.media_type === 'audio');
+
+        var meta = { title: data.title, category: data.category };
         if (data.source_type === 'upload' && data.stream && data.stream.playlist) {
-            mountHlsPlayer(data.stream.playlist, data.media_type === 'audio', data.thumbnail);
+            mountHlsPlayer(data.stream.playlist, data.media_type === 'audio', data.thumbnail, meta);
         } else if (data.embed_url && data.embed_url !== data.external_url) {
             mountEmbed(data.embed_url);
         } else if (data.external_url) {
             if (/\.(m3u8)(\?|$)/i.test(data.external_url)) {
-                mountHlsPlayer(data.external_url, data.media_type === 'audio', data.thumbnail);
+                mountHlsPlayer(data.external_url, data.media_type === 'audio', data.thumbnail, meta);
             } else {
                 mountExternalLink(data.external_url);
             }
@@ -466,6 +577,29 @@
                 $all('.dm-panel').forEach(function (p) {
                     p.classList.toggle('is-active', p.getAttribute('data-dm-panel') === type);
                 });
+                return;
+            }
+
+            if (e.target.closest('#dm-modal-share')) {
+                // phones: the system share sheet; desktop: our panel (it also offers the sheet if supported)
+                var coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+                if (navigator.share && coarse) {
+                    nativeShare();
+                } else {
+                    toggleShare($('#dm-share').classList.contains('d-none'));
+                }
+                return;
+            }
+
+            var shareEl = e.target.closest('#dm-share [data-share]');
+            if (shareEl) {
+                var kind = shareEl.getAttribute('data-share');
+                if (kind === 'copy') { e.preventDefault(); copyShareLink(); return; }
+                if (kind === 'native') { e.preventDefault(); nativeShare(); return; }
+                if (SHARE_POPUP[kind]) {
+                    e.preventDefault();
+                    window.open(shareEl.getAttribute('href'), 'dmShare', 'width=640,height=580,noopener');
+                }
                 return;
             }
 

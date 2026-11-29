@@ -6,6 +6,7 @@ window.DigitalMediaConfig = {
     isMember: @json($dmConfigMember && $dmConfigMember->isApproved()),
     csrf: @json(csrf_token()),
     loginUrl: @json(route('portal.login')),
+    siteName: @json(trans('portal.brand')),
     routes: {
         syncFavorites: @json(route('digital_media.favorites.sync'))
     },
@@ -22,7 +23,9 @@ window.DigitalMediaConfig = {
         membershipRequired: @json(__('site.membership_required')),
         purchaseSent: @json(__('site.purchase_sent')),
         error: @json(__('site.error_generic')),
-        loading: @json(__('site.loading'))
+        loading: @json(__('site.loading')),
+        linkCopied: @json(__('site.link_copied')),
+        audio: @json(__('site.audio_label'))
     }
 };
 </script>

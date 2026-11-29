@@ -14,7 +14,7 @@
 @if($activeType)
 <aside class="dm-sidebar wow fadeInUp" aria-label="@lang('site.digital_media')">
     <div class="dm-sidebar__head">
-        <h3 class="dm-sidebar__title">@lang('site.digital_media')</h3>
+        <h3 class="dm-sidebar__title">@lang('site.discover_digital_media')</h3>
         <a href="{{ route('digital_media.public') }}" class="dm-sidebar__all">@lang('site.view_all_media')</a>
     </div>
 

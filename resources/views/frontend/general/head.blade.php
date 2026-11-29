@@ -8,9 +8,12 @@
 
 {{-- Default Open Graph image (site logo) - pages can override by defining their own @section('og') --}}
 <meta property="og:site_name" content="{{ $mysettings->name_ar ?? 'الوطن' }}">
+@unless(View::hasSection('og'))
+{{-- only when the page has no image of its own: Facebook/WhatsApp take the FIRST og:image --}}
 <meta property="og:image" content="{{ asset('assets/front/images/mediagrope.png') }}">
 <meta name="twitter:card" content="summary">
 <meta name="twitter:image" content="{{ asset('assets/front/images/mediagrope.png') }}">
+@endunless
 
 {{-- Organization structured data: this is what Google Search uses to show the site's logo
      next to search results / knowledge panel. --}}
