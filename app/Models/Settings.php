@@ -15,7 +15,7 @@ class Settings extends Model {
         'podcast_section_enabled', 'podcast_section_title_ar', 'podcast_section_title_en',
         'podcast_section_description_ar', 'podcast_section_description_en',
         'podcast_section_category_id', 'podcast_section_limit',
-        'hero_logo_enabled', 'hero_logo_position', 'hero_logo_size', 'hero_typewriter_sound'];
+        'hero_logo_enabled', 'hero_logo_position', 'hero_logo_size'];
 
     public const HERO_VIDEO_MODES = ['click', 'autoplay_muted'];
 
@@ -50,12 +50,6 @@ class Settings extends Model {
     {
         $logo = (string) $this->getAttribute('watermark_logo');
         return $logo !== '' ? url(ltrim($logo, '/')) : asset('assets/front/images/mediagrope.png');
-    }
-
-    public function heroTypewriterSound(): bool
-    {
-        $value = $this->getAttribute('hero_typewriter_sound');
-        return $value === null ? true : (bool) $value;
     }
 
     public const DEFAULT_PODCAST_TITLE = ['ar' => 'أصوات من غزة', 'en' => 'Voices from Gaza'];

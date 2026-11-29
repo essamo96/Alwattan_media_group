@@ -25,7 +25,6 @@
     data-label-pause="@lang('site.pause_video')"
     data-label-unmute="@lang('site.unmute')"
     data-label-mute="@lang('site.mute')"
-    data-typewriter-sound="{{ !empty($hero_display['typewriter_sound']) ? 1 : 0 }}"
     @endif>
     {{-- canvas واحد مشترك للموجات المتحركة على كامل السلايدر --}}
     <canvas class="waves" data-speed="5" data-wave-width="150%" data-animation="SineInOut"></canvas>

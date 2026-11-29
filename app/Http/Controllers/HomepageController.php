@@ -75,7 +75,6 @@ class HomepageController extends Controller {
             'logo' => $settings->heroLogoEnabled() ? $settings->heroLogoUrl() : null,
             'logo_position' => $settings->heroLogoPosition(),
             'logo_size' => $settings->heroLogoSize(),
-            'typewriter_sound' => $settings->heroTypewriterSound(),
         ];
         parent::$data['podcast_section'] = null;
         try {

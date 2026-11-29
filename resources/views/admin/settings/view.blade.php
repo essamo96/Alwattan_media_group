@@ -235,7 +235,7 @@
 
                 <h5 class="mt-4 mb-5">شكل شرائح الفيديو في الواجهة</h5>
                 @if(!($hero_display_ready ?? false))
-                <div class="alert alert-warning mb-5">خيارات شعار المنصة وصوت الآلة الكاتبة غير مفعّلة بعد على هذا السيرفر: نفّذ <code>php artisan migrate --force</code> ثم أعد فتح الصفحة. (تعمل الواجهة الآن بالقيم الافتراضية.)</div>
+                <div class="alert alert-warning mb-5">خيارات شعار المنصة غير مفعّلة بعد على هذا السيرفر: نفّذ <code>php artisan migrate --force</code> ثم أعد فتح الصفحة. (تعمل الواجهة الآن بالقيم الافتراضية.)</div>
                 @else
                 @php
                     $heroLogoPos = $info->heroLogoPosition();
@@ -274,15 +274,6 @@
                         <input type="number" min="6" max="30" name="hero_logo_size" id="hero_logo_size" class="form-control" value="{{ old('hero_logo_size', $info->heroLogoSize()) }}">
                     </div>
                     <div class="col-md-4 form-text pt-3">نسبة من عرض المشغّل.</div>
-                </div>
-                <div class="row mb-5">
-                    <label class="col-md-3 col-form-label" for="hero_typewriter_sound">صوت الآلة الكاتبة للوصف</label>
-                    <div class="col-md-6">
-                        <div class="form-check form-switch form-check-custom form-check-solid">
-                            <input class="form-check-input" type="checkbox" value="1" name="hero_typewriter_sound" id="hero_typewriter_sound" {{ $info->heroTypewriterSound() ? 'checked' : '' }}>
-                        </div>
-                        <div class="form-text">يُكتب وصف شريحة الفيديو حرفاً بحرف؛ يُسمع الصوت بعد أول تفاعل للزائر مع الصفحة (سياسة المتصفحات)، ولا يُشغَّل لمن فعّل "تقليل الحركة".</div>
-                    </div>
                 </div>
                 <script>
                 (function () {

@@ -80,7 +80,6 @@ class SettingsController extends AdminController {
                 ? $request->get('hero_logo_position')
                 : 'top-left';
             $save_data['hero_logo_size'] = max(6, min(30, (int) $request->get('hero_logo_size', 14)));
-            $save_data['hero_typewriter_sound'] = $request->has('hero_typewriter_sound') ? 1 : 0;
             foreach (['podcast_section_title_ar', 'podcast_section_title_en', 'podcast_section_description_ar', 'podcast_section_description_en'] as $field) {
                 $save_data[$field] = trim((string) $request->get($field, '')) ?: null;
             }

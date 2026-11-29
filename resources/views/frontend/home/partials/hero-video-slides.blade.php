@@ -5,7 +5,7 @@
     $heroRtl = trans('site.dir') === 'rtl';
     $heroOldCount = count($slides);
     $heroTotal = $hero_videos->count() + $heroOldCount;
-    $heroDisplay = $hero_display ?? ['logo' => null, 'logo_position' => 'top-left', 'logo_size' => 14, 'typewriter_sound' => true];
+    $heroDisplay = $hero_display ?? ['logo' => null, 'logo_position' => 'top-left', 'logo_size' => 14];
     $heroTypeLabels = [
         'podcast' => __('site.podcast'), 'audio' => __('site.audio_clips'), 'live' => __('site.live_stream'),
         'short_video' => __('site.short_videos'), 'long_video' => __('site.long_videos'),

@@ -44,8 +44,6 @@
     var saveData = !!(navigator.connection && navigator.connection.saveData);
     var autoplay = root.getAttribute('data-mode') === 'autoplay_muted' && !reduceMotion && !saveData;
 
-    var typeSound = root.getAttribute('data-typewriter-sound') === '1' && !reduceMotion;
-
     var current = 0;
     var timer = null;
     var hold = false;        // keyboard focus inside the slider controls
@@ -185,66 +183,6 @@
         });
     });
 
-    // ------------------------------------------------------------ typewriter sound (Web Audio, no file)
-    // Browsers only allow sound after the visitor interacts with the page, so the audio
-    // context is created on the first click/tap/key; until then the typing is silent.
-    var audio = null;
-    var master = null;
-    var noiseBuf = null;
-
-    function unlockAudio() {
-        if (!typeSound) return;
-        try {
-            if (!audio) {
-                var AC = window.AudioContext || window.webkitAudioContext;
-                if (!AC) { typeSound = false; return; }
-                audio = new AC();
-                master = audio.createGain();
-                master.gain.value = 0.35;
-                master.connect(audio.destination);
-            }
-            if (audio.state === 'suspended') audio.resume();
-        } catch (e) { typeSound = false; }
-    }
-    ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) {
-        window.addEventListener(ev, unlockAudio, { passive: true });
-    });
-
-    function noise() {
-        if (noiseBuf) return noiseBuf;
-        // ~12ms of noise with a very fast decay: a short, light "tick"
-        var len = Math.floor(audio.sampleRate * 0.012);
-        noiseBuf = audio.createBuffer(1, len, audio.sampleRate);
-        var d = noiseBuf.getChannelData(0);
-        for (var k = 0; k < len; k++) d[k] = (Math.random() * 2 - 1) * Math.pow(1 - k / len, 6);
-        return noiseBuf;
-    }
-
-    /**
-     * One soft typewriter tick for one letter, played at `when` on the audio clock (so it lands
-     * exactly when that letter appears). Spaces are silent: the rhythm follows the letters.
-     */
-    function typeClick(ch, when) {
-        if (!typeSound || !audio || audio.state !== 'running' || ch === ' ') return;
-        var st = players[current];
-        if (st && st.playing && !st.muted) return; // never over a video playing with sound
-        try {
-            var t = Math.max(audio.currentTime, when || 0);
-            var src = audio.createBufferSource();
-            src.buffer = noise();
-            src.playbackRate.value = 0.92 + Math.random() * 0.16; // slight variation, like real keys
-            var hp = audio.createBiquadFilter();
-            hp.type = 'highpass';
-            hp.frequency.value = 2600;
-            var g = audio.createGain();
-            g.gain.setValueAtTime(0.12 + Math.random() * 0.04, t);
-            g.gain.exponentialRampToValueAtTime(0.0001, t + 0.025);
-            src.connect(hp); hp.connect(g); g.connect(master);
-            src.start(t);
-            src.stop(t + 0.03);
-        } catch (e) {}
-    }
-
     // ------------------------------------------------------------ typewriter description
     var typing = null;
     var TYPE_START = 750; // after the title has risen
@@ -302,7 +240,7 @@
 
         var k = 0;
         var t0 = Date.now();
-        var job = { el: el, full: full, timer: null, lastTick: 0 };
+        var job = { el: el, full: full, timer: null };
         function step() {
             if (typing !== job) return;
             var elapsed = Date.now() - t0;
@@ -310,21 +248,6 @@
             while (k < chars.length && schedule[k] <= elapsed) k++;
             if (k > before) {
                 text.nodeValue = chars.slice(0, k).join('');
-                // one tick per new letter, each at that letter's own moment on the audio clock.
-                // Letters that arrive late together (busy device) are spread out after the previous
-                // tick instead of stacking; a tick that would trail its letter by >250ms is skipped.
-                if (audio && audio.state === 'running') {
-                    var now = audio.currentTime;
-                    var origin = now - elapsed / 1000;
-                    for (var j = before; j < k; j++) {
-                        if (chars[j] === ' ') continue;
-                        var due = origin + schedule[j] / 1000;
-                        var at2 = Math.max(due, now, job.lastTick + 0.016);
-                        if (at2 - Math.max(due, now) > 0.25) continue;
-                        typeClick(chars[j], at2);
-                        job.lastTick = at2;
-                    }
-                }
             }
             if (k >= chars.length) {
                 caret.classList.add('is-done');
