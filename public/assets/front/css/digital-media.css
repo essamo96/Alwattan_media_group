@@ -1157,6 +1157,158 @@ a.dm-share__btn:focus-visible { outline: 2px solid var(--dm-accent); outline-off
 }
 
 /* ==========================================================================
+   Sidebar heading: «اكتشف» pill above «عالم الإعلام الرقمي»
+   ========================================================================== */
+.dm-sidebar__head { align-items: flex-end; }
+.dm-sidebar__heading {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.dm-sidebar__eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 14px;
+  padding-inline-start: 10px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--dm-accent) 0%, var(--dm-primary) 100%);
+  color: #fff;
+  font-size: .85rem;
+  font-weight: 800;
+  line-height: 1.3;
+  box-shadow: 0 8px 18px -8px rgba(0, 119, 255, .75);
+}
+.dm-sidebar__eyebrow .dm-svg {
+  width: 17px;
+  height: 17px;
+  transition: transform .6s var(--dm-ease);
+}
+.dm-sidebar:hover .dm-sidebar__eyebrow .dm-svg { transform: rotate(180deg); }
+.dm-sidebar__heading .dm-sidebar__title {
+  margin: 0;
+  color: var(--dm-ink);
+  font-size: 1.2rem;
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+/* ==========================================================================
+   Card share button + popover
+   ========================================================================== */
+.dm-icon-btn--share:hover,
+.dm-icon-btn--share.is-active { background: #e9edfb; color: var(--dm-primary); }
+
+.dm-sharepop {
+  position: absolute;
+  z-index: 10070;
+  width: 268px;
+  padding: 14px;
+  border: 1px solid rgba(15, 27, 61, .08);
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 26px 54px -18px rgba(15, 27, 61, .5);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(6px) scale(.98);
+  transition: opacity .18s ease, transform .18s var(--dm-ease), visibility 0s linear .18s;
+}
+.dm-sharepop.is-open {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
+}
+.dm-sharepop::before {
+  content: "";
+  position: absolute;
+  top: -7px;
+  left: calc(var(--dm-arrow-x, 50%) - 7px);
+  width: 14px;
+  height: 14px;
+  background: #fff;
+  border-top: 1px solid rgba(15, 27, 61, .08);
+  border-left: 1px solid rgba(15, 27, 61, .08);
+  transform: rotate(45deg);
+}
+.dm-sharepop.is-above::before {
+  top: auto;
+  bottom: -7px;
+  transform: rotate(225deg);
+}
+.dm-sharepop__title {
+  margin-bottom: 10px;
+  color: var(--dm-ink);
+  font-size: .88rem;
+  font-weight: 800;
+}
+.dm-sharepop__grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.de_light .dm-sharepop a.dm-sharepop__btn,
+.dm-sharepop a.dm-sharepop__btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  height: auto;
+  padding: 8px 4px;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--dm-text);
+  font-size: .72rem;
+  font-weight: 700;
+  text-decoration: none;
+  transition: background-color .15s ease;
+}
+.de_light .dm-sharepop a.dm-sharepop__btn:hover,
+.dm-sharepop a.dm-sharepop__btn:hover,
+.dm-sharepop a.dm-sharepop__btn:focus-visible {
+  background: var(--dm-soft);
+  color: var(--dm-ink);
+  outline: none;
+}
+.dm-sharepop__icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 18px;
+  transition: transform .2s var(--dm-ease);
+}
+.dm-sharepop__btn:hover .dm-sharepop__icon { transform: translateY(-2px); }
+.dm-sharepop__btn.dm-share__btn--whatsapp .dm-sharepop__icon { background: #25d366; }
+.dm-sharepop__btn.dm-share__btn--facebook .dm-sharepop__icon { background: #1877f2; }
+.dm-sharepop__btn.dm-share__btn--x .dm-sharepop__icon { background: #0f1419; }
+.dm-sharepop__btn.dm-share__btn--telegram .dm-sharepop__icon { background: #229ed9; }
+.dm-sharepop__btn.dm-share__btn--linkedin .dm-sharepop__icon { background: #0a66c2; }
+.dm-sharepop__btn.dm-share__btn--email .dm-sharepop__icon { background: #64748b; }
+.dm-sharepop__copy {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: 40px;
+  margin-top: 10px;
+  border: 1.5px solid var(--dm-line);
+  border-radius: 10px;
+  background: var(--dm-soft);
+  color: var(--dm-primary);
+  font-size: .84rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color .15s ease, color .15s ease;
+}
+.dm-sharepop__copy:hover { border-color: var(--dm-accent); color: var(--dm-accent); }
+
+/* ==========================================================================
    Theme guard: style.css has `.de_light a, .de_light a:hover { color:#fff }`,
    which turns every link white on our white surfaces. Re-assert link colours.
    ========================================================================== */

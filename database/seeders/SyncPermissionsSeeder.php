@@ -50,6 +50,7 @@ class SyncPermissionsSeeder extends Seeder
         'membership_requests' => 'طلبات العضوية',
         'media_purchase_requests' => 'طلبات شراء المحتوى',
         'media_activities' => 'تفاعلات الإعلام الرقمي',
+        'system' => 'أدوات النظام',
         'mail_settings' => 'إعدادات البريد الإلكتروني',
     ];
 

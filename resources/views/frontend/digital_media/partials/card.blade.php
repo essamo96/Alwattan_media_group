@@ -58,6 +58,13 @@
                         aria-pressed="{{ $isSaved ? 'true' : 'false' }}" aria-label="@lang('site.save')" title="@lang('site.save')">
                     @include('frontend.digital_media.partials.icon', ['name' => 'bookmark'])
                 </button>
+                <button type="button" class="dm-icon-btn dm-icon-btn--share dm-card-share"
+                        data-share-url="{{ route('digital_media.public', ['media' => $item->id]) }}"
+                        data-share-title="{{ $item->localizedTitle() }}"
+                        aria-haspopup="dialog" aria-expanded="false"
+                        aria-label="@lang('site.share')" title="@lang('site.share')">
+                    @include('frontend.digital_media.partials.icon', ['name' => 'share'])
+                </button>
             </span>
         </div>
     </div>

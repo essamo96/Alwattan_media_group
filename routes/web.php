@@ -96,19 +96,7 @@ Route::get('deploy/clear-cache/{token}', function ($token) {
         abort(404);
     }
 
-    Artisan::call('view:clear');
-    Artisan::call('cache:clear');
-    Artisan::call('config:clear');
-
-    // public/uploads/** مستثنى بالكامل من نشر FTP (ليبقى محفوظاً بين عمليات النشر)، فأي
-    // سيرفر جديد/فارغ لا يملك هذا المجلد ولا مجلدات مدير الملفات (photos/files) اطلاقاً.
-    // غيابها يُسقط LfmController@show بخطأ 500 عام (الديسك lfm_public جذره غير موجود).
-    foreach (['photos', 'files', 'ckeditor'] as $lfmDir) {
-        \App\Support\MediaUpload::ensureDir('uploads/' . $lfmDir);
-    }
-    foreach (['partners', 'advertisements', 'gallery', 'achievements', 'digital_media'] as $moduleDir) {
-        \App\Support\MediaUpload::ensureDir('uploads/' . $moduleDir);
-    }
+    \App\Support\CacheCleaner::clear();
 
     return 'ok';
 });
@@ -421,6 +409,9 @@ Route::group(['namespace' => 'Admin', 'prefix' => 'admin', 'middleware' => ['web
     Route::post('courses/{id}/candidates/add', ['as' => 'course_candidates.add', 'middleware' => ['permission:admin.course_candidates.manage'], 'uses' => 'CourseCandidatesController@postAdd']);
     Route::post('courses/{id}/candidates/add-all', ['as' => 'course_candidates.add_all', 'middleware' => ['permission:admin.course_candidates.manage'], 'uses' => 'CourseCandidatesController@postAddAll']);
     Route::post('courses/{id}/candidates/remove', ['as' => 'course_candidates.remove', 'middleware' => ['permission:admin.course_candidates.manage'], 'uses' => 'CourseCandidatesController@postRemove']);
+
+    // System tools — one-click cache clear from the admin header
+    Route::post('system/clear-cache', ['as' => 'system.clear_cache', 'middleware' => ['permission:admin.system.clear_cache'], 'uses' => 'SystemController@postClearCache']);
 
     // log out
     Route::get('logout', ['as' => 'app.logout', 'uses' => 'LoginController@getLogout']);

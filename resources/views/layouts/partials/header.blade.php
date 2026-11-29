@@ -106,6 +106,64 @@
                 </div>
                 @endif
 
+                @if(auth()->check() && auth()->user()->can('admin.system.clear_cache'))
+                {{-- One-click server cache clear --}}
+                <div class="app-navbar-item ms-1 ms-md-3">
+                    <button type="button" id="admin_clear_cache_btn"
+                            class="btn btn-icon btn-custom btn-icon-muted btn-active-icon-primary w-35px h-35px w-md-40px h-md-40px"
+                            data-url="{{ route('system.clear_cache') }}"
+                            title="مسح الكاش" data-bs-toggle="tooltip" data-bs-placement="bottom">
+                        <i class="ki-duotone ki-arrows-circle fs-1"><span class="path1"></span><span class="path2"></span></i>
+                    </button>
+                </div>
+                <script>
+                document.addEventListener('click', function (e) {
+                    var btn = e.target.closest('#admin_clear_cache_btn');
+                    if (!btn || btn.disabled) return;
+                    var run = function () {
+                        btn.disabled = true;
+                        var icon = btn.querySelector('i');
+                        icon.classList.add('spinner-border', 'spinner-border-sm');
+                        fetch(btn.getAttribute('data-url'), {
+                            method: 'POST',
+                            credentials: 'same-origin',
+                            headers: {
+                                'X-CSRF-TOKEN': (document.querySelector('meta[name="csrf-token"]') || {}).content || '',
+                                'X-Requested-With': 'XMLHttpRequest',
+                                'Accept': 'application/json'
+                            }
+                        }).then(function (r) {
+                            return r.json().then(function (d) { if (!r.ok) throw new Error(d.message || r.status); return d; });
+                        }).then(function (d) {
+                            var list = (d.steps || []).map(function (s) {
+                                return '<div class="d-flex justify-content-between py-1"><span>' + s.step + '</span><span class="' + (s.ok ? 'text-success' : 'text-danger') + '">' + (s.ok ? '✔' : '✖') + '</span></div>';
+                            }).join('');
+                            if (window.Swal) {
+                                Swal.fire({ icon: d.status === 'success' ? 'success' : 'warning', title: d.message, html: '<div class="text-start fs-6">' + list + '</div>', confirmButtonText: 'حسناً', customClass: { confirmButton: 'btn btn-primary' }, buttonsStyling: false });
+                            } else if (window.toastr) {
+                                toastr[d.status === 'success' ? 'success' : 'warning'](d.message);
+                            }
+                        }).catch(function (err) {
+                            if (window.toastr) toastr.error('تعذّر مسح الكاش: ' + err.message); else alert('تعذّر مسح الكاش');
+                        }).then(function () {
+                            btn.disabled = false;
+                            icon.classList.remove('spinner-border', 'spinner-border-sm');
+                        });
+                    };
+                    if (window.Swal) {
+                        Swal.fire({
+                            icon: 'question', title: 'مسح كاش السيرفر؟',
+                            text: 'سيُمسح كاش الواجهات والإعدادات والمسارات و PHP. آمن تماماً، وقد تكون أول زيارة بعده أبطأ قليلاً.',
+                            showCancelButton: true, confirmButtonText: 'نعم، امسح الكاش', cancelButtonText: 'إلغاء',
+                            customClass: { confirmButton: 'btn btn-primary', cancelButton: 'btn btn-light' }, buttonsStyling: false
+                        }).then(function (res) { if (res.isConfirmed) run(); });
+                    } else if (confirm('مسح كاش السيرفر؟')) {
+                        run();
+                    }
+                });
+                </script>
+                @endif
+
                 {{-- Theme mode toggle --}}
                 <div class="app-navbar-item ms-1 ms-md-3">
                     <div class="btn btn-icon btn-custom btn-icon-muted btn-active-icon-primary w-35px h-35px w-md-40px h-md-40px" data-kt-menu-trigger="{default: 'click', lg: 'hover'}" data-kt-menu-attach="parent" data-kt-menu-placement="bottom-end" id="kt_theme_mode_toggle">

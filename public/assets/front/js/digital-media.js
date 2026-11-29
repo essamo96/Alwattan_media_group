@@ -398,10 +398,9 @@
         return { url: url, title: title, text: text };
     }
 
-    function buildShare(data) {
-        var info = shareInfo(data);
+    function shareLinks(info) {
         var enc = encodeURIComponent;
-        var links = {
+        return {
             whatsapp: 'https://wa.me/?text=' + enc(info.text + '\n' + info.url),
             facebook: 'https://www.facebook.com/sharer/sharer.php?u=' + enc(info.url),
             x: 'https://twitter.com/intent/tweet?text=' + enc(info.text) + '&url=' + enc(info.url),
@@ -409,6 +408,11 @@
             linkedin: 'https://www.linkedin.com/sharing/share-offsite/?url=' + enc(info.url),
             email: 'mailto:?subject=' + enc(info.title) + '&body=' + enc(info.text + '\n\n' + info.url)
         };
+    }
+
+    function buildShare(data) {
+        var info = shareInfo(data);
+        var links = shareLinks(info);
         $all('#dm-share [data-share]').forEach(function (el) {
             var key = el.getAttribute('data-share');
             if (links[key]) el.setAttribute('href', links[key]);
@@ -436,21 +440,103 @@
         return navigator.share({ title: info.title, text: info.text, url: info.url }).catch(function () {});
     }
 
-    function copyShareLink() {
-        var info = shareInfo();
-        var done = function () { toast(T.linkCopied, 'success'); };
+    function copyText(text, done) {
+        function fallback() {
+            var ta = document.createElement('textarea');
+            ta.value = text;
+            ta.setAttribute('readonly', '');
+            ta.style.cssText = 'position:fixed;top:-1000px;opacity:0';
+            document.body.appendChild(ta);
+            ta.select();
+            try { document.execCommand('copy'); done(); } catch (e) { /* user can copy manually */ }
+            document.body.removeChild(ta);
+        }
         if (navigator.clipboard && window.isSecureContext) {
-            navigator.clipboard.writeText(info.url).then(done).catch(fallback);
+            navigator.clipboard.writeText(text).then(done).catch(fallback);
         } else {
             fallback();
         }
-        function fallback() {
-            var input = $('#dm-share-url');
-            if (!input) return;
-            input.focus();
-            input.select();
-            try { document.execCommand('copy'); done(); } catch (e) { /* user can copy manually */ }
+    }
+
+    function copyShareLink() {
+        copyText(shareInfo().url, function () { toast(T.linkCopied, 'success'); });
+    }
+
+    // ---- share popover for media cards (sidebar + grid) ----
+    var pop = null;
+    var popBtn = null;
+    var popInfo = null;
+    var POP_ITEMS = [
+        ['whatsapp', '<i class="fa fa-whatsapp" aria-hidden="true"></i>', 'WhatsApp'],
+        ['facebook', '<i class="fa fa-facebook" aria-hidden="true"></i>', 'Facebook'],
+        ['x', '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M18.9 2H22l-6.77 7.74L23.2 22h-6.25l-4.9-6.4L6.45 22H3.33l7.24-8.28L2.9 2h6.4l4.43 5.86L18.9 2zm-1.1 18.1h1.73L8.3 3.8H6.45L17.8 20.1z"/></svg>', 'X'],
+        ['telegram', '<i class="fa fa-telegram" aria-hidden="true"></i>', 'Telegram'],
+        ['linkedin', '<i class="fa fa-linkedin" aria-hidden="true"></i>', 'LinkedIn'],
+        ['email', '<i class="fa fa-envelope-o" aria-hidden="true"></i>', T.email || 'Email']
+    ];
+
+    function ensurePop() {
+        if (pop) return pop;
+        pop = document.createElement('div');
+        pop.className = 'dm-sharepop';
+        pop.setAttribute('role', 'dialog');
+        pop.setAttribute('aria-label', T.share || 'Share');
+        pop.innerHTML =
+            '<div class="dm-sharepop__title">' + escapeHtml(T.share || 'Share') + '</div>' +
+            '<div class="dm-sharepop__grid">' +
+                POP_ITEMS.map(function (it) {
+                    return '<a class="dm-sharepop__btn dm-share__btn--' + it[0] + '" data-pop-share="' + it[0] + '" href="#" target="_blank" rel="noopener">' +
+                        '<span class="dm-sharepop__icon">' + it[1] + '</span><span class="dm-sharepop__label">' + escapeHtml(it[2]) + '</span></a>';
+                }).join('') +
+            '</div>' +
+            '<button type="button" class="dm-sharepop__copy" data-pop-copy><i class="fa fa-link" aria-hidden="true"></i><span>' + escapeHtml(T.copyLink || 'Copy link') + '</span></button>';
+        document.body.appendChild(pop);
+        return pop;
+    }
+
+    function closePop() {
+        if (!pop || !pop.classList.contains('is-open')) return;
+        pop.classList.remove('is-open');
+        if (popBtn) {
+            popBtn.setAttribute('aria-expanded', 'false');
+            popBtn.classList.remove('is-active');
         }
+        popBtn = null;
+    }
+
+    function openPop(btn) {
+        var el = ensurePop();
+        popInfo = {
+            url: btn.getAttribute('data-share-url'),
+            title: btn.getAttribute('data-share-title') || document.title
+        };
+        popInfo.text = CFG.siteName ? popInfo.title + ' | ' + CFG.siteName : popInfo.title;
+        var links = shareLinks(popInfo);
+        $all('[data-pop-share]', el).forEach(function (a) { a.setAttribute('href', links[a.getAttribute('data-pop-share')]); });
+        var copyLabel = $('[data-pop-copy] span', el);
+        if (copyLabel) copyLabel.textContent = T.copyLink || 'Copy link';
+
+        el.classList.add('is-open');
+        var r = btn.getBoundingClientRect();
+        var w = el.offsetWidth;
+        var h = el.offsetHeight;
+        var left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), window.innerWidth - w - 8);
+        // side with more room, then clamp so it never leaves the viewport
+        var spaceBelow = window.innerHeight - r.bottom - 10;
+        var spaceAbove = r.top - 10;
+        var below = spaceBelow >= h || spaceBelow >= spaceAbove;
+        var top = below ? r.bottom + 10 : r.top - h - 10;
+        top = Math.max(8, Math.min(top, window.innerHeight - h - 8));
+        el.classList.toggle('is-above', !below);
+        el.style.left = (left + window.scrollX) + 'px';
+        el.style.top = (top + window.scrollY) + 'px';
+        el.style.setProperty('--dm-arrow-x', (r.left + r.width / 2 - left) + 'px');
+
+        popBtn = btn;
+        btn.setAttribute('aria-expanded', 'true');
+        btn.classList.add('is-active');
+        var first = $('[data-pop-share]', el);
+        if (first) first.focus({ preventScroll: true });
     }
 
     // -------------------------------------------------------- fill modal
@@ -541,6 +627,38 @@
     // ---------------------------------------------------------- events
     function bindUi() {
         document.addEventListener('click', function (e) {
+            var cardShare = e.target.closest('.dm-card-share');
+            if (cardShare) {
+                e.preventDefault();
+                var coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+                if (navigator.share && coarse) {
+                    var t = cardShare.getAttribute('data-share-title') || document.title;
+                    navigator.share({ title: t, text: CFG.siteName ? t + ' | ' + CFG.siteName : t, url: cardShare.getAttribute('data-share-url') }).catch(function () {});
+                } else if (popBtn === cardShare) {
+                    closePop();
+                } else {
+                    closePop();
+                    openPop(cardShare);
+                }
+                return;
+            }
+
+            if (pop && pop.contains(e.target)) {
+                var popLink = e.target.closest('[data-pop-share]');
+                if (popLink && SHARE_POPUP[popLink.getAttribute('data-pop-share')]) {
+                    e.preventDefault();
+                    window.open(popLink.getAttribute('href'), 'dmShare', 'width=640,height=580,noopener');
+                    closePop();
+                } else if (popLink) {
+                    closePop();
+                } else if (e.target.closest('[data-pop-copy]') && popInfo) {
+                    var label = $('[data-pop-copy] span', pop);
+                    copyText(popInfo.url, function () { if (label) label.textContent = '✓ ' + (T.linkCopied || 'Copied'); });
+                }
+                return;
+            }
+            closePop();
+
             var openBtn = e.target.closest('.dm-open-player');
             if (openBtn) {
                 e.preventDefault();
@@ -720,7 +838,15 @@
         }
 
         document.addEventListener('keydown', function (e) {
-            if (e.key === 'Escape') closeModal();
+            if (e.key === 'Escape') {
+                if (pop && pop.classList.contains('is-open')) {
+                    var back = popBtn;
+                    closePop();
+                    if (back) back.focus();
+                    return;
+                }
+                closeModal();
+            }
         });
     }
 
@@ -733,6 +859,8 @@
     function init() {
         if (!$('#dm-player-modal')) return;
         bindUi();
+        window.addEventListener('resize', closePop);
+        window.addEventListener('scroll', closePop, { passive: true });
         paintGuestHearts();
         syncGuestFavorites();
         openFromQuery();

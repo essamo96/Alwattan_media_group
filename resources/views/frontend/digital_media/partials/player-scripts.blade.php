@@ -25,6 +25,9 @@ window.DigitalMediaConfig = {
         error: @json(__('site.error_generic')),
         loading: @json(__('site.loading')),
         linkCopied: @json(__('site.link_copied')),
+        share: @json(__('site.share')),
+        copyLink: @json(__('site.copy_link')),
+        email: @json(__('site.share_email')),
         audio: @json(__('site.audio_label'))
     }
 };

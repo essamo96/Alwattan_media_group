@@ -76,6 +76,8 @@ return [
     'login_or_register' => 'Login or request membership',
     'no_media_yet' => 'No media yet',
     'view_all_media' => 'Browse with us',
+    'discover' => 'Discover',
+    'digital_media_world' => 'The world of Digital Media',
     'discover_digital_media' => 'Discover the world of Digital Media',
     'purchase_note' => 'Optional note',
     'submit_purchase' => 'Submit purchase request',
