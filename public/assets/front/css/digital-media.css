@@ -1318,6 +1318,9 @@ a.dm-share__btn:focus-visible { outline: 2px solid var(--dm-accent); outline-off
    Theme guard: style.css has `.de_light a, .de_light a:hover { color:#fff }`,
    which turns every link white on our white surfaces. Re-assert link colours.
    ========================================================================== */
+/* style.css: `.de_light h4 { color:#222 }` would make the audio title dark on the dark player */
+.de_light .dm-audio h4.dm-audio__title { color: #fff; }
+
 .de_light a.dm-sidebar__all { color: var(--dm-accent); }
 .de_light a.dm-sidebar__all:hover { color: var(--dm-primary); }
 .de_light a.dm-filter,

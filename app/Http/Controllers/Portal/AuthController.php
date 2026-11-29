@@ -85,9 +85,19 @@ class AuthController extends Controller
 
     public function changePassword(Request $request)
     {
-        $request->validate([
+        // Explicit redirect (not back()): while must_change_password is set, "back" can be another
+        // portal page that bounces here again, and that extra hop would swallow the error messages.
+        $validator = Validator::make($request->all(), [
             'password' => 'required|string|min:8|confirmed',
+        ], [
+            'password.required' => 'أدخل كلمة المرور الجديدة.',
+            'password.min' => 'كلمة المرور يجب أن تكون 8 أحرف على الأقل.',
+            'password.confirmed' => 'تأكيد كلمة المرور غير مطابق، أعد كتابتها في الحقلين.',
         ]);
+
+        if ($validator->fails()) {
+            return redirect()->route('portal.password.change')->withErrors($validator);
+        }
 
         $member = auth('member')->user();
         $member->password = Hash::make($request->password);

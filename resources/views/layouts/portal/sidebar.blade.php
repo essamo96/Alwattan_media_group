@@ -3,6 +3,8 @@
     $isRtl = in_array(app()->getLocale(), ['ar', 'he', 'fa', 'ur']);
     $sbMember = auth('member')->user();
     $sbUnread = $sbMember ? $sbMember->unreadNotifications()->count() : 0;
+    // until the temporary password is changed, every other page redirects to the password form
+    $sbLocked = $sbMember && $sbMember->must_change_password;
     $groups = [
         __('الرئيسية') => [
             ['key' => 'dashboard', 'route' => 'portal.dashboard', 'label' => __('لوحة التحكم'), 'icon' => 'ki-element-11', 'paths' => 4],
@@ -39,13 +41,20 @@
                         <div class="menu-content"><span class="pt-sidebar__heading">{{ $heading }}</span></div>
                     </div>
                     @foreach($items as $it)
+                        @php
+                            $itLocked = $sbLocked && $it['key'] !== 'password';
+                        @endphp
                         <div class="menu-item">
-                            <a class="menu-link {{ $active === $it['key'] ? 'active' : '' }}" href="{{ route($it['route']) }}">
+                            <a class="menu-link {{ $active === $it['key'] ? 'active' : '' }} {{ $itLocked ? 'is-locked' : '' }}"
+                               href="{{ $itLocked ? route('portal.password.change') : route($it['route']) }}"
+                               @if($itLocked) title="{{ __('غيّر كلمة المرور أولاً') }}" aria-disabled="true" @endif>
                                 <span class="menu-icon">
                                     <i class="ki-duotone {{ $it['icon'] }} fs-2">@for($i = 1; $i <= $it['paths']; $i++)<span class="path{{ $i }}"></span>@endfor</i>
                                 </span>
                                 <span class="menu-title">{{ $it['label'] }}</span>
-                                @if(!empty($it['badge']))
+                                @if($itLocked)
+                                    <span class="menu-badge"><i class="ki-duotone ki-lock fs-5 pt-sidebar__lock"><span class="path1"></span><span class="path2"></span><span class="path3"></span></i></span>
+                                @elseif(!empty($it['badge']))
                                     <span class="menu-badge"><span class="badge badge-circle pt-sidebar__badge js-member-unread">{{ $it['badge'] > 99 ? '99+' : $it['badge'] }}</span></span>
                                 @endif
                             </a>

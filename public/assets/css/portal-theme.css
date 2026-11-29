@@ -297,3 +297,64 @@
         font-weight: 700;
     }
 }
+
+/* ==========================================================================
+   Readability: stronger icons, larger text (duotone first layers ship at 30% opacity)
+   ========================================================================== */
+:root[dir="rtl"] body { font-size: 15px; }
+#kt_app_sidebar .menu-item .menu-link .menu-title { font-size: 15px; }
+#kt_app_sidebar .menu-item .menu-link .menu-icon { width: 2rem; }
+#kt_app_sidebar .menu-item .menu-link .menu-icon i { font-size: 1.6rem !important; }
+#kt_app_sidebar .menu-icon i [class^="path"]::before,
+#kt_app_sidebar .pt-sidebar__footer i [class^="path"]::before { opacity: 1 !important; }
+#kt_app_sidebar .menu-icon i .path1::before,
+#kt_app_sidebar .pt-sidebar__footer i .path1::before { opacity: .55 !important; }
+#kt_app_sidebar .pt-sidebar__heading { font-size: 12.5px; color: rgba(214, 232, 255, .6); }
+
+/* locked items while the temporary password must be changed */
+#kt_app_sidebar .menu-link.is-locked { opacity: .55; cursor: not-allowed; }
+#kt_app_sidebar .menu-link.is-locked:hover { background: transparent !important; }
+#kt_app_sidebar .pt-sidebar__lock,
+#kt_app_sidebar .pt-sidebar__lock [class^="path"]::before { color: #ffcd6b !important; }
+
+/* header navbar icons: brand colour instead of muted grey */
+#kt_app_header .app-navbar .btn-icon > i,
+#kt_app_header .app-navbar .btn-icon > i [class^="path"]::before { color: var(--pt-primary) !important; }
+/* duotone layers differ per icon (the bell dims its 2nd layer), so header icons are drawn solid */
+#kt_app_header .app-navbar .btn-icon > i [class^="path"]::before { opacity: 1 !important; }
+#kt_app_header .app-navbar .btn-icon:hover > i,
+#kt_app_header .app-navbar .btn-icon:hover > i [class^="path"]::before { color: var(--pt-accent) !important; }
+#kt_app_header .app-navbar .btn-icon { width: 40px !important; height: 40px !important; }
+#kt_app_header .app-navbar .btn-icon > i { font-size: 1.75rem !important; }
+
+/* content icons in cards: full-strength second layer */
+.app-content .ki-duotone [class^="path"]:not(.path1)::before { opacity: 1; }
+.pt-stat__label { font-size: 14.5px; }
+.pt-stat__num { font-size: 28px; }
+.app-content .card .card-title { font-size: 1.2rem; }
+.pn-item__title { font-size: 15px; }
+.pn-item__msg { font-size: 14px; }
+
+/* page alerts */
+.pt-alert { border: 1px solid; border-radius: 14px; padding: 16px 18px; }
+.pt-alert__title { font-size: 16px; font-weight: 800; margin-bottom: 2px; }
+.pt-alert__text { font-size: 14.5px; line-height: 1.8; }
+.pt-alert--warn { background: #fff7e6; border-color: #f7d79a; color: #7a4b00; }
+.pt-alert--warn i, .pt-alert--warn i [class^="path"]::before { color: #e09200 !important; }
+.pt-alert--danger { background: #fdf0f2; border-color: #f4c3cb; color: #a3243a; }
+.pt-alert--danger i, .pt-alert--danger i [class^="path"]::before { color: #d6334d !important; }
+
+/* password fields with a show/hide toggle at the inline end */
+.pt-pass-input { padding-inline-end: 3.25rem !important; }
+.pt-pass-toggle {
+    position: absolute !important;
+    top: 50%;
+    inset-inline-end: .5rem;
+    transform: translateY(-50%);
+    width: 2.5rem !important;
+    height: 2.5rem !important;
+    color: var(--bs-gray-500);
+}
+.pt-pass-toggle i, .pt-pass-toggle i [class^="path"]::before { color: var(--bs-gray-500); }
+.pt-pass-toggle.is-on i, .pt-pass-toggle.is-on i [class^="path"]::before,
+.pt-pass-toggle:hover i, .pt-pass-toggle:hover i [class^="path"]::before { color: var(--pt-accent); }
