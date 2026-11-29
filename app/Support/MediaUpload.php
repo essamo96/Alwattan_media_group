@@ -22,11 +22,26 @@ class MediaUpload
      */
     public static function ensureDir(string $relativeFolder): string
     {
-        $relativeFolder = trim(str_replace('\\', '/', $relativeFolder), '/');
-        $absolute = public_path($relativeFolder);
-        if (!File::isDirectory($absolute)) {
-            File::makeDirectory($absolute, 0755, true);
+        return self::ensureAbsoluteDirectory(public_path(trim(str_replace('\\', '/', $relativeFolder), '/')));
+    }
+
+    /**
+     * Create a directory without failing when a parallel upload created it first.
+     * PHP warns "mkdir(): File exists" in that race, and Laravel turns the warning
+     * into an exception that aborts the upload.
+     */
+    public static function ensureAbsoluteDirectory(string $absolute, int $mode = 0755): string
+    {
+        if (is_dir($absolute)) {
+            return $absolute;
         }
+
+        File::makeDirectory($absolute, $mode, true, true);
+
+        if (!is_dir($absolute)) {
+            throw new \RuntimeException('تعذّر إنشاء مجلد الرفع');
+        }
+
         return $absolute;
     }
 
@@ -46,11 +61,7 @@ class MediaUpload
     public static function import($source, string $destinationFolder, string $storeAs = 'filename', ?string $existing = null): ?string
     {
         $destinationFolder = trim(str_replace('\\', '/', $destinationFolder), '/');
-        $absoluteDest = public_path($destinationFolder);
-
-        if (!File::isDirectory($absoluteDest)) {
-            File::makeDirectory($absoluteDest, 0755, true);
-        }
+        $absoluteDest = self::ensureDir($destinationFolder);
 
         $file = null;
         $extension = null;
@@ -162,10 +173,7 @@ class MediaUpload
     public static function storeCkeditorUpload(UploadedFile $file): array
     {
         $subdir = 'uploads/ckeditor/' . date('Y') . '/' . date('m');
-        $absolute = public_path($subdir);
-        if (!File::isDirectory($absolute)) {
-            File::makeDirectory($absolute, 0755, true);
-        }
+        $absolute = self::ensureDir($subdir);
 
         $extension = strtolower($file->getClientOriginalExtension() ?: $file->guessExtension() ?: 'jpg');
         $fileName = Str::slug(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME));
@@ -271,10 +279,7 @@ class MediaUpload
             return null;
         }
 
-        $dir = storage_path('app/private/raw_media');
-        if (!File::isDirectory($dir)) {
-            File::makeDirectory($dir, 0750, true);
-        }
+        $dir = self::ensureAbsoluteDirectory(storage_path('app/private/raw_media'), 0750);
 
         $filename = 'media_' . date('YmdHis') . '_' . Str::random(8) . '.' . $extension;
         File::copy($resolved, $dir . DIRECTORY_SEPARATOR . $filename);

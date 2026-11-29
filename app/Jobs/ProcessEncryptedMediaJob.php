@@ -425,8 +425,9 @@ class ProcessEncryptedMediaJob implements ShouldQueue
             return null;
         }
 
-        $folder = public_path('uploads/digital_media');
-        if (!is_dir($folder) && !mkdir($folder, 0755, true) && !is_dir($folder)) {
+        try {
+            $folder = \App\Support\MediaUpload::ensureAbsoluteDirectory(public_path('uploads/digital_media'));
+        } catch (\RuntimeException $e) {
             return null;
         }
 
