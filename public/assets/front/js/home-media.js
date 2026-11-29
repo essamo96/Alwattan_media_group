@@ -200,7 +200,7 @@
                 if (!AC) { typeSound = false; return; }
                 audio = new AC();
                 master = audio.createGain();
-                master.gain.value = 0.45;
+                master.gain.value = 0.35;
                 master.connect(audio.destination);
             }
             if (audio.state === 'suspended') audio.resume();
@@ -212,55 +212,36 @@
 
     function noise() {
         if (noiseBuf) return noiseBuf;
-        var len = Math.floor(audio.sampleRate * 0.05);
+        // ~12ms of noise with a very fast decay: a short, light "tick"
+        var len = Math.floor(audio.sampleRate * 0.012);
         noiseBuf = audio.createBuffer(1, len, audio.sampleRate);
         var d = noiseBuf.getChannelData(0);
-        for (var k = 0; k < len; k++) d[k] = (Math.random() * 2 - 1) * Math.pow(1 - k / len, 3);
+        for (var k = 0; k < len; k++) d[k] = (Math.random() * 2 - 1) * Math.pow(1 - k / len, 6);
         return noiseBuf;
     }
 
-    /** One typewriter sound: 'key' (strike), 'space' (duller thump) or 'bell' (end of line). */
-    function typeClick(kind) {
-        if (!typeSound || !audio || audio.state !== 'running') return;
+    /**
+     * One soft typewriter tick for one letter, played at `when` on the audio clock (so it lands
+     * exactly when that letter appears). Spaces are silent: the rhythm follows the letters.
+     */
+    function typeClick(ch, when) {
+        if (!typeSound || !audio || audio.state !== 'running' || ch === ' ') return;
         var st = players[current];
         if (st && st.playing && !st.muted) return; // never over a video playing with sound
-        var t = audio.currentTime;
         try {
-            if (kind === 'bell') {
-                [1760, 2637].forEach(function (f, n) {
-                    var o = audio.createOscillator();
-                    var g = audio.createGain();
-                    o.type = 'sine';
-                    o.frequency.value = f;
-                    g.gain.setValueAtTime(n ? 0.05 : 0.12, t);
-                    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.7);
-                    o.connect(g); g.connect(master);
-                    o.start(t); o.stop(t + 0.72);
-                });
-                return;
-            }
-            var space = kind === 'space';
+            var t = Math.max(audio.currentTime, when || 0);
             var src = audio.createBufferSource();
             src.buffer = noise();
-            src.playbackRate.value = space ? 0.6 : 0.9 + Math.random() * 0.35;
-            var bp = audio.createBiquadFilter();
-            bp.type = 'bandpass';
-            bp.frequency.value = space ? 900 : 2200 + Math.random() * 1400;
-            bp.Q.value = 1.2;
+            src.playbackRate.value = 0.92 + Math.random() * 0.16; // slight variation, like real keys
+            var hp = audio.createBiquadFilter();
+            hp.type = 'highpass';
+            hp.frequency.value = 2600;
             var g = audio.createGain();
-            g.gain.setValueAtTime(space ? 0.22 : 0.32, t);
-            g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
-            src.connect(bp); bp.connect(g); g.connect(master);
-            src.start(t); src.stop(t + 0.07);
-            // the key's body: a short low knock
-            var o2 = audio.createOscillator();
-            var g2 = audio.createGain();
-            o2.type = 'triangle';
-            o2.frequency.value = space ? 110 : 170 + Math.random() * 40;
-            g2.gain.setValueAtTime(0.09, t);
-            g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
-            o2.connect(g2); g2.connect(master);
-            o2.start(t); o2.stop(t + 0.05);
+            g.gain.setValueAtTime(0.12 + Math.random() * 0.04, t);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 0.025);
+            src.connect(hp); hp.connect(g); g.connect(master);
+            src.start(t);
+            src.stop(t + 0.03);
         } catch (e) {}
     }
 
@@ -321,7 +302,7 @@
 
         var k = 0;
         var t0 = Date.now();
-        var job = { el: el, full: full, timer: null };
+        var job = { el: el, full: full, timer: null, lastTick: 0 };
         function step() {
             if (typing !== job) return;
             var elapsed = Date.now() - t0;
@@ -329,11 +310,24 @@
             while (k < chars.length && schedule[k] <= elapsed) k++;
             if (k > before) {
                 text.nodeValue = chars.slice(0, k).join('');
-                typeClick(chars[k - 1] === ' ' ? 'space' : 'key'); // one strike per update, even when catching up
+                // one tick per new letter, each at that letter's own moment on the audio clock.
+                // Letters that arrive late together (busy device) are spread out after the previous
+                // tick instead of stacking; a tick that would trail its letter by >250ms is skipped.
+                if (audio && audio.state === 'running') {
+                    var now = audio.currentTime;
+                    var origin = now - elapsed / 1000;
+                    for (var j = before; j < k; j++) {
+                        if (chars[j] === ' ') continue;
+                        var due = origin + schedule[j] / 1000;
+                        var at2 = Math.max(due, now, job.lastTick + 0.016);
+                        if (at2 - Math.max(due, now) > 0.25) continue;
+                        typeClick(chars[j], at2);
+                        job.lastTick = at2;
+                    }
+                }
             }
             if (k >= chars.length) {
                 caret.classList.add('is-done');
-                window.setTimeout(function () { typeClick('bell'); }, 120);
                 el.style.minHeight = '';
                 typing = null;
                 return;
