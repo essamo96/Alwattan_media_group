@@ -72,6 +72,42 @@
                 </div>
                 @endif
 
+                @if(auth()->user()->can('admin.digital_media_categories.view') || auth()->user()->can('admin.digital_media_tags.view') || auth()->user()->can('admin.digital_media_items.view'))
+                <div data-kt-menu-trigger="click" class="menu-item menu-accordion {{ in_array($active_menu, ['digital_media_categories', 'digital_media_tags', 'digital_media_items']) ? 'here show' : '' }}">
+                    <span class="menu-link">
+                        <span class="menu-icon"><i class="ki-duotone ki-youtube fs-2"><span class="path1"></span><span class="path2"></span></i></span>
+                        <span class="menu-title">{{ __('الإعلام الرقمي') }}</span>
+                        <span class="menu-arrow"></span>
+                    </span>
+                    <div class="menu-sub menu-sub-accordion">
+                        @can('admin.digital_media_items.view')
+                        <div class="menu-item">
+                            <a class="menu-link {{ $active_menu == 'digital_media_items' ? 'active' : '' }}" href="{{ route('digital_media.items.view') }}">
+                                <span class="menu-bullet"><span class="bullet bullet-dot"></span></span>
+                                <span class="menu-title">{{ __('الوسائط') }}</span>
+                            </a>
+                        </div>
+                        @endcan
+                        @can('admin.digital_media_categories.view')
+                        <div class="menu-item">
+                            <a class="menu-link {{ $active_menu == 'digital_media_categories' ? 'active' : '' }}" href="{{ route('digital_media.categories.view') }}">
+                                <span class="menu-bullet"><span class="bullet bullet-dot"></span></span>
+                                <span class="menu-title">{{ __('التصنيفات') }}</span>
+                            </a>
+                        </div>
+                        @endcan
+                        @can('admin.digital_media_tags.view')
+                        <div class="menu-item">
+                            <a class="menu-link {{ $active_menu == 'digital_media_tags' ? 'active' : '' }}" href="{{ route('digital_media.tags.view') }}">
+                                <span class="menu-bullet"><span class="bullet bullet-dot"></span></span>
+                                <span class="menu-title">{{ __('الوسوم') }}</span>
+                            </a>
+                        </div>
+                        @endcan
+                    </div>
+                </div>
+                @endif
+
                 @if(auth()->user()->can('admin.news.view') || auth()->user()->can('admin.news.add') || auth()->user()->can('admin.news.edit') || auth()->user()->can('admin.news.delete') || auth()->user()->can('admin.news.status'))
                 <div class="menu-item">
                     <a class="menu-link {{ $active_menu == 'news' ? 'active' : '' }}" href="{{ route('news.view') }}">
@@ -217,42 +253,6 @@
                         <span class="menu-icon"><i class="ki-duotone ki-picture fs-2"><span class="path1"></span><span class="path2"></span></i></span>
                         <span class="menu-title">{{ __('معرض الصور') }}</span>
                     </a>
-                </div>
-                @endif
-
-                @if(auth()->user()->can('admin.digital_media_categories.view') || auth()->user()->can('admin.digital_media_tags.view') || auth()->user()->can('admin.digital_media_items.view'))
-                <div data-kt-menu-trigger="click" class="menu-item menu-accordion {{ in_array($active_menu, ['digital_media_categories', 'digital_media_tags', 'digital_media_items']) ? 'here show' : '' }}">
-                    <span class="menu-link">
-                        <span class="menu-icon"><i class="ki-duotone ki-youtube fs-2"><span class="path1"></span><span class="path2"></span></i></span>
-                        <span class="menu-title">{{ __('الإعلام الرقمي') }}</span>
-                        <span class="menu-arrow"></span>
-                    </span>
-                    <div class="menu-sub menu-sub-accordion">
-                        @can('admin.digital_media_items.view')
-                        <div class="menu-item">
-                            <a class="menu-link {{ $active_menu == 'digital_media_items' ? 'active' : '' }}" href="{{ route('digital_media.items.view') }}">
-                                <span class="menu-bullet"><span class="bullet bullet-dot"></span></span>
-                                <span class="menu-title">{{ __('الوسائط') }}</span>
-                            </a>
-                        </div>
-                        @endcan
-                        @can('admin.digital_media_categories.view')
-                        <div class="menu-item">
-                            <a class="menu-link {{ $active_menu == 'digital_media_categories' ? 'active' : '' }}" href="{{ route('digital_media.categories.view') }}">
-                                <span class="menu-bullet"><span class="bullet bullet-dot"></span></span>
-                                <span class="menu-title">{{ __('التصنيفات') }}</span>
-                            </a>
-                        </div>
-                        @endcan
-                        @can('admin.digital_media_tags.view')
-                        <div class="menu-item">
-                            <a class="menu-link {{ $active_menu == 'digital_media_tags' ? 'active' : '' }}" href="{{ route('digital_media.tags.view') }}">
-                                <span class="menu-bullet"><span class="bullet bullet-dot"></span></span>
-                                <span class="menu-title">{{ __('الوسوم') }}</span>
-                            </a>
-                        </div>
-                        @endcan
-                    </div>
                 </div>
                 @endif
 
