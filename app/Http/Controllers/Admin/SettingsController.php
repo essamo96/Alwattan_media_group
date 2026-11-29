@@ -38,6 +38,7 @@ class SettingsController extends AdminController {
         if ($info) {
             parent::$data['info'] = $info;
             parent::$data['media_settings_ready'] = Schema::hasColumn('settings', 'media_encryption_enabled');
+            parent::$data['hero_display_ready'] = Schema::hasColumn('settings', 'hero_logo_position');
             parent::$data['media_categories'] = Schema::hasTable('media_categories')
                 ? MediaCategory::where('is_active', true)->orderBy('sort_order')->get()
                 : collect();
@@ -74,6 +75,12 @@ class SettingsController extends AdminController {
             $save_data['podcast_section_enabled'] = $request->has('podcast_section_enabled') ? 1 : 0;
             $save_data['podcast_section_category_id'] = (int) $request->get('podcast_section_category_id') ?: null;
             $save_data['podcast_section_limit'] = max(1, min(12, (int) $request->get('podcast_section_limit', 6)));
+            $save_data['hero_logo_enabled'] = $request->has('hero_logo_enabled') ? 1 : 0;
+            $save_data['hero_logo_position'] = array_key_exists($request->get('hero_logo_position'), Settings::HERO_LOGO_POSITIONS)
+                ? $request->get('hero_logo_position')
+                : 'top-left';
+            $save_data['hero_logo_size'] = max(6, min(30, (int) $request->get('hero_logo_size', 14)));
+            $save_data['hero_typewriter_sound'] = $request->has('hero_typewriter_sound') ? 1 : 0;
             foreach (['podcast_section_title_ar', 'podcast_section_title_en', 'podcast_section_description_ar', 'podcast_section_description_en'] as $field) {
                 $save_data[$field] = trim((string) $request->get($field, '')) ?: null;
             }

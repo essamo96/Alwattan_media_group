@@ -44,6 +44,8 @@
     var saveData = !!(navigator.connection && navigator.connection.saveData);
     var autoplay = root.getAttribute('data-mode') === 'autoplay_muted' && !reduceMotion && !saveData;
 
+    var typeSound = root.getAttribute('data-typewriter-sound') === '1' && !reduceMotion;
+
     var current = 0;
     var timer = null;
     var hold = false;        // keyboard focus inside the slider controls
@@ -182,6 +184,169 @@
             if (state) onMediaState(+k, state);
         });
     });
+
+    // ------------------------------------------------------------ typewriter sound (Web Audio, no file)
+    // Browsers only allow sound after the visitor interacts with the page, so the audio
+    // context is created on the first click/tap/key; until then the typing is silent.
+    var audio = null;
+    var master = null;
+    var noiseBuf = null;
+
+    function unlockAudio() {
+        if (!typeSound) return;
+        try {
+            if (!audio) {
+                var AC = window.AudioContext || window.webkitAudioContext;
+                if (!AC) { typeSound = false; return; }
+                audio = new AC();
+                master = audio.createGain();
+                master.gain.value = 0.45;
+                master.connect(audio.destination);
+            }
+            if (audio.state === 'suspended') audio.resume();
+        } catch (e) { typeSound = false; }
+    }
+    ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) {
+        window.addEventListener(ev, unlockAudio, { passive: true });
+    });
+
+    function noise() {
+        if (noiseBuf) return noiseBuf;
+        var len = Math.floor(audio.sampleRate * 0.05);
+        noiseBuf = audio.createBuffer(1, len, audio.sampleRate);
+        var d = noiseBuf.getChannelData(0);
+        for (var k = 0; k < len; k++) d[k] = (Math.random() * 2 - 1) * Math.pow(1 - k / len, 3);
+        return noiseBuf;
+    }
+
+    /** One typewriter sound: 'key' (strike), 'space' (duller thump) or 'bell' (end of line). */
+    function typeClick(kind) {
+        if (!typeSound || !audio || audio.state !== 'running') return;
+        var st = players[current];
+        if (st && st.playing && !st.muted) return; // never over a video playing with sound
+        var t = audio.currentTime;
+        try {
+            if (kind === 'bell') {
+                [1760, 2637].forEach(function (f, n) {
+                    var o = audio.createOscillator();
+                    var g = audio.createGain();
+                    o.type = 'sine';
+                    o.frequency.value = f;
+                    g.gain.setValueAtTime(n ? 0.05 : 0.12, t);
+                    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.7);
+                    o.connect(g); g.connect(master);
+                    o.start(t); o.stop(t + 0.72);
+                });
+                return;
+            }
+            var space = kind === 'space';
+            var src = audio.createBufferSource();
+            src.buffer = noise();
+            src.playbackRate.value = space ? 0.6 : 0.9 + Math.random() * 0.35;
+            var bp = audio.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.value = space ? 900 : 2200 + Math.random() * 1400;
+            bp.Q.value = 1.2;
+            var g = audio.createGain();
+            g.gain.setValueAtTime(space ? 0.22 : 0.32, t);
+            g.gain.exponentialRampToValueAtTime(0.0001, t + 0.06);
+            src.connect(bp); bp.connect(g); g.connect(master);
+            src.start(t); src.stop(t + 0.07);
+            // the key's body: a short low knock
+            var o2 = audio.createOscillator();
+            var g2 = audio.createGain();
+            o2.type = 'triangle';
+            o2.frequency.value = space ? 110 : 170 + Math.random() * 40;
+            g2.gain.setValueAtTime(0.09, t);
+            g2.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
+            o2.connect(g2); g2.connect(master);
+            o2.start(t); o2.stop(t + 0.05);
+        } catch (e) {}
+    }
+
+    // ------------------------------------------------------------ typewriter description
+    var typing = null;
+    var TYPE_START = 750; // after the title has risen
+
+    function typeDelay(ch) {
+        var d = 24 + Math.random() * 30;
+        if (/[.،,!؟?:؛]/.test(ch)) d += 200;
+        return d;
+    }
+
+    /** Stop typing; the description always ends up complete. */
+    function stopTyping() {
+        if (!typing) return;
+        window.clearTimeout(typing.timer);
+        typing.el.textContent = typing.full;
+        typing.el.style.minHeight = '';
+        typing = null;
+    }
+
+    /** Type the slide's description letter by letter; returns the expected duration (ms). */
+    function startTyping(i) {
+        stopTyping();
+        var el = videoSlides[i].querySelector('[data-typewriter]');
+        if (!el) return 0;
+        var full = el.getAttribute('data-full');
+        if (full === null) {
+            full = el.textContent.replace(/\s+/g, ' ').trim();
+            el.setAttribute('data-full', full);
+        }
+        if (reduceMotion || !full) { el.textContent = full; return 0; }
+
+        el.textContent = full;
+        el.style.minHeight = el.offsetHeight + 'px'; // reserve the final height: no layout jump
+        el.textContent = '';
+        var sr = document.createElement('span');      // screen readers get the whole text at once
+        sr.className = 'hvs-sr';
+        sr.textContent = full;
+        var shown = document.createElement('span');
+        shown.setAttribute('aria-hidden', 'true');
+        var text = document.createTextNode('');
+        var caret = document.createElement('span');
+        caret.className = 'hvs-caret';
+        shown.appendChild(text);
+        shown.appendChild(caret);
+        el.appendChild(sr);
+        el.appendChild(shown);
+
+        var chars = Array.from(full); // code points: keeps Arabic letters and emoji intact
+        // a fixed schedule (ms from the start for each letter): the typing follows the clock, so a
+        // busy/slow device catches up instead of falling behind, and it always ends on time
+        var schedule = [];
+        var at = TYPE_START;
+        chars.forEach(function (ch) { schedule.push(at); at += typeDelay(ch); });
+        var eta = at;
+
+        var k = 0;
+        var t0 = Date.now();
+        var job = { el: el, full: full, timer: null };
+        function step() {
+            if (typing !== job) return;
+            var elapsed = Date.now() - t0;
+            var before = k;
+            while (k < chars.length && schedule[k] <= elapsed) k++;
+            if (k > before) {
+                text.nodeValue = chars.slice(0, k).join('');
+                typeClick(chars[k - 1] === ' ' ? 'space' : 'key'); // one strike per update, even when catching up
+            }
+            if (k >= chars.length) {
+                caret.classList.add('is-done');
+                window.setTimeout(function () { typeClick('bell'); }, 120);
+                el.style.minHeight = '';
+                typing = null;
+                return;
+            }
+            job.timer = window.setTimeout(step, Math.max(12, schedule[k] - (Date.now() - t0)));
+        }
+        typing = job;
+        job.timer = window.setTimeout(step, TYPE_START);
+
+        return eta;
+    }
+
+    var typingEta = 0;
 
     // ------------------------------------------------------------ player lifecycle
     function mount(i, opts) {
@@ -497,9 +662,12 @@
         }
 
         current = n;
+        stopTyping();
+        typingEta = 0;
         if (isVideo(n)) {
             loadPoster(n);
             setVideoLayer(n, true);
+            typingEta = startTyping(n);
         } else {
             setOld(n - V, true);
         }
@@ -522,7 +690,7 @@
     function restartTimer() {
         stopTimer();
         var playing = currentIsPlaying();
-        var interval = isVideo(current) ? VIDEO_INTERVAL : OLD_INTERVAL;
+        var interval = isVideo(current) ? Math.max(VIDEO_INTERVAL, typingEta + 3000) : OLD_INTERVAL;
         root.style.setProperty('--hero-interval', interval + 'ms');
         root.classList.toggle('is-engaged', playing);
 
@@ -590,14 +758,14 @@
             var visible = entries[0].intersectionRatio >= 0.35;
             if (visible === inView) return;
             inView = visible;
-            if (!inView) pauseAll();
+            if (!inView) { pauseAll(); stopTyping(); }
             else startPreview();
             restartTimer();
         }, { threshold: [0, 0.35, 0.6] }).observe(root);
     }
 
     document.addEventListener('visibilitychange', function () {
-        if (document.hidden) pauseAll();
+        if (document.hidden) { pauseAll(); stopTyping(); }
         else startPreview();
         restartTimer();
     });
@@ -605,6 +773,7 @@
     // ------------------------------------------------------------ start (video 1 is active from the markup)
     loadPoster(0);
     loadPoster(1 % TOTAL);
+    typingEta = startTyping(0);
     restartTimer();
     startPreview();
 })(window, document);

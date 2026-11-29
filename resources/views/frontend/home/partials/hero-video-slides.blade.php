@@ -5,6 +5,11 @@
     $heroRtl = trans('site.dir') === 'rtl';
     $heroOldCount = count($slides);
     $heroTotal = $hero_videos->count() + $heroOldCount;
+    $heroDisplay = $hero_display ?? ['logo' => null, 'logo_position' => 'top-left', 'logo_size' => 14, 'typewriter_sound' => true];
+    $heroTypeLabels = [
+        'podcast' => __('site.podcast'), 'audio' => __('site.audio_clips'), 'live' => __('site.live_stream'),
+        'short_video' => __('site.short_videos'), 'long_video' => __('site.long_videos'),
+    ];
 @endphp
 
 @foreach($hero_videos as $item)
@@ -12,6 +17,9 @@
         $subtitle = $item->localizedHeroSubtitle();
         $excerpt = \Illuminate\Support\Str::limit(trim(preg_replace('/\s+/u', ' ', strip_tags($item->localizedDescription()))), 210);
         $duration = $item->durationLabel();
+        $titleWords = preg_split('/\s+/u', trim($item->localizedTitle()), -1, PREG_SPLIT_NO_EMPTY);
+        $heroTags = $item->relationLoaded('tags') ? $item->tags->take(4) : collect();
+        $heroCat = $item->category;
     @endphp
     <div class="hvs__slide{{ $loop->first ? ' is-active' : '' }}" data-index="{{ $loop->index }}" data-media-id="{{ $item->id }}"
         role="group" aria-roledescription="slide"
@@ -25,12 +33,32 @@
         <div class="container hvs__container">
             <div class="hvs__grid">
                 <div class="hvs__content">
-                    <h2 class="hvs__title">{{ $item->localizedTitle() }}</h2>
+                    {{-- التصنيف + الوسوم (حتى 4) كرقائق قابلة للنقر --}}
+                    @if($heroCat || $heroTags->isNotEmpty())
+                        <div class="hvs__chips">
+                            @if($heroCat)
+                                <a class="hvs-chip hvs-chip--cat" href="{{ route('digital_media.public', ['type' => $heroCat->type]) }}" style="--c:0">
+                                    @include('frontend.digital_media.partials.icon', ['name' => array_key_exists($heroCat->type, $heroTypeLabels) ? $heroCat->type : 'grid', 'stroke' => '2'])
+                                    <span>{{ $heroCat->localizedName() }}</span>
+                                </a>
+                            @endif
+                            @foreach($heroTags as $tag)
+                                <a class="hvs-chip" href="{{ route('digital_media.public', ['tag' => $tag->slug]) }}" style="--c:{{ $loop->iteration }}">
+                                    <span class="hvs-chip__hash" aria-hidden="true">#</span>{{ $tag->localizedName() }}
+                                </a>
+                            @endforeach
+                        </div>
+                    @endif
+                    {{-- العنوان يظهر كلمة كلمة (لا حرفاً حرفاً: تقطيع الحروف العربية يكسر اتصالها) --}}
+                    <h2 class="hvs__title">
+                        @foreach($titleWords as $word)<span class="hvs-word"><span class="hvs-word__in" style="--w:{{ $loop->index }}">{{ $word }}</span></span>{{ $loop->last ? '' : ' ' }}@endforeach
+                    </h2>
                     @if($subtitle !== '')
                         <p class="hvs__subtitle">{{ $subtitle }}</p>
                     @endif
                     @if($excerpt !== '')
-                        <p class="hvs__desc">{{ $excerpt }}</p>
+                        {{-- النص كاملاً في الصفحة (للمحركات وبدون JS)؛ home-media.js يعيد كتابته حرفاً بحرف --}}
+                        <p class="hvs__desc" data-typewriter>{{ $excerpt }}</p>
                     @endif
                     <div class="hvs__actions">
                         <button type="button" class="hvs-btn hvs-btn--play" data-hvs-play aria-pressed="false">
@@ -53,6 +81,10 @@
                             <img class="hvs__poster" alt="" width="1280" height="720" decoding="async"
                                 @if($loop->first) src="{{ $item->thumbnailUrl() }}" fetchpriority="high" @else data-src="{{ $item->thumbnailUrl() }}" @endif>
                             <div class="hvs__stage" data-hvs-stage></div>
+                            @if(!empty($heroDisplay['logo']))
+                                <img class="hvs__logo hvs__logo--{{ $heroDisplay['logo_position'] }}" src="{{ $heroDisplay['logo'] }}" alt=""
+                                    style="--logo-size: {{ (int) $heroDisplay['logo_size'] }}%" decoding="async" draggable="false">
+                            @endif
                             <button type="button" class="hvs__bigplay" data-hvs-play aria-label="@lang('site.play_video'): {{ $item->localizedTitle() }}">
                                 @include('frontend.digital_media.partials.icon', ['name' => 'play', 'class' => 'dm-svg--play'])
                             </button>

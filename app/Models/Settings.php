@@ -14,9 +14,49 @@ class Settings extends Model {
         'media_encryption_enabled', 'hero_video_mode',
         'podcast_section_enabled', 'podcast_section_title_ar', 'podcast_section_title_en',
         'podcast_section_description_ar', 'podcast_section_description_en',
-        'podcast_section_category_id', 'podcast_section_limit'];
+        'podcast_section_category_id', 'podcast_section_limit',
+        'hero_logo_enabled', 'hero_logo_position', 'hero_logo_size', 'hero_typewriter_sound'];
 
     public const HERO_VIDEO_MODES = ['click', 'autoplay_muted'];
+
+    /** Platform-logo positions over the hero video player (physical sides, as the admin sees them). */
+    public const HERO_LOGO_POSITIONS = [
+        'top-right' => 'أعلى اليمين',
+        'top' => 'أعلى الوسط',
+        'top-left' => 'أعلى اليسار',
+    ];
+
+    public function heroLogoEnabled(): bool
+    {
+        $value = $this->getAttribute('hero_logo_enabled');
+        return $value === null ? true : (bool) $value;
+    }
+
+    public function heroLogoPosition(): string
+    {
+        $position = (string) $this->getAttribute('hero_logo_position');
+        return array_key_exists($position, self::HERO_LOGO_POSITIONS) ? $position : 'top-left';
+    }
+
+    /** Logo width as a percentage of the player width. */
+    public function heroLogoSize(): int
+    {
+        $size = (int) $this->getAttribute('hero_logo_size');
+        return $size > 0 ? max(6, min(30, $size)) : 14;
+    }
+
+    /** The watermark logo when one is uploaded, otherwise the site logo. */
+    public function heroLogoUrl(): string
+    {
+        $logo = (string) $this->getAttribute('watermark_logo');
+        return $logo !== '' ? url(ltrim($logo, '/')) : asset('assets/front/images/mediagrope.png');
+    }
+
+    public function heroTypewriterSound(): bool
+    {
+        $value = $this->getAttribute('hero_typewriter_sound');
+        return $value === null ? true : (bool) $value;
+    }
 
     public const DEFAULT_PODCAST_TITLE = ['ar' => 'أصوات من غزة', 'en' => 'Voices from Gaza'];
 

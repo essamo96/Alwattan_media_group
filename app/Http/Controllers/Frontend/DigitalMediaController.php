@@ -193,7 +193,7 @@ class DigitalMediaController extends Controller
             return collect();
         }
 
-        return MediaItem::with('category')
+        return MediaItem::with(['category', 'tags'])
             ->forHeroSlider()
             ->limit($limit)
             ->get();

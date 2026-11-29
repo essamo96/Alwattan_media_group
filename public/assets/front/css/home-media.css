@@ -85,24 +85,123 @@ html[dir="ltr"] #section-hero.hero-unified .hvs__slide {
   gap: clamp(28px, 4.5vw, 72px);
 }
 
-/* ---- text column (first in DOM → right side in RTL) ---- */
-.hvs__content > * {
+/* ---- text column (first in DOM → right side in RTL) ----
+   Choreography on every activation: chips pop in → title rises word by word →
+   subtitle → description is typed letter by letter (home-media.js) → buttons. */
+.hvs__subtitle,
+.hvs__desc,
+.hvs__actions {
   opacity: 0;
   transform: translateY(16px);
   transition: opacity .55s var(--hm-ease), transform .7s var(--hm-ease);
 }
-.hvs__slide.is-active .hvs__content > * { opacity: 1; transform: none; }
-.hvs__slide.is-active .hvs__content > :nth-child(1) { transition-delay: .15s; }
-.hvs__slide.is-active .hvs__content > :nth-child(2) { transition-delay: .25s; }
-.hvs__slide.is-active .hvs__content > :nth-child(3) { transition-delay: .35s; }
-.hvs__slide.is-active .hvs__content > :nth-child(4) { transition-delay: .45s; }
+.hvs__slide.is-active .hvs__subtitle,
+.hvs__slide.is-active .hvs__desc,
+.hvs__slide.is-active .hvs__actions { opacity: 1; transform: none; }
+.hvs__slide.is-active .hvs__subtitle { transition-delay: .55s; }
+.hvs__slide.is-active .hvs__desc { transition-delay: .65s; }
+.hvs__slide.is-active .hvs__actions { transition-delay: .8s; }
+
+/* category + tags */
+.hvs__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.hvs-chip,
+.de_light a.hvs-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 13px;
+  border: 1px solid rgba(255, 255, 255, .22);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, .08);
+  color: rgba(255, 255, 255, .92);
+  font-size: .8rem;
+  font-weight: 700;
+  line-height: 1;
+  text-decoration: none;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  opacity: 0;
+  transform: translateY(8px) scale(.94);
+  transition: opacity .4s ease, transform .5s var(--hm-ease), background-color .2s ease, color .2s ease, border-color .2s ease;
+}
+.hvs__slide.is-active .hvs-chip {
+  opacity: 1;
+  transform: none;
+  transition-delay: calc(.08s + var(--c, 0) * 70ms), calc(.08s + var(--c, 0) * 70ms), 0s, 0s, 0s;
+}
+.hvs-chip:hover,
+.de_light a.hvs-chip:hover { border-color: #fff; background: #fff; color: var(--hm-primary); text-decoration: none; }
+.hvs-chip__hash { color: var(--hm-accent-soft); font-weight: 800; }
+.hvs-chip:hover .hvs-chip__hash { color: var(--hm-accent); }
+.hvs-chip .dm-svg { width: 15px; height: 15px; }
+.hvs-chip--cat,
+.de_light a.hvs-chip--cat {
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--hm-accent), #005fd1);
+  color: #fff;
+  box-shadow: 0 8px 20px -10px rgba(0, 119, 255, .9);
+}
+
+/* title: each word rises out of its own mask (whole words keep Arabic letters joined) */
+.hvs-word {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: top;
+  /* room for Arabic marks above/below the line inside the mask */
+  padding: .1em .04em .18em;
+  margin: -.1em -.04em -.18em;
+}
+.hvs-word__in {
+  display: inline-block;
+  opacity: 0;
+  filter: blur(6px);
+  transform: translateY(108%);
+  transition: transform .9s cubic-bezier(.16, 1, .3, 1), opacity .6s ease, filter .7s ease;
+}
+.hvs__slide.is-active .hvs-word__in {
+  opacity: 1;
+  filter: none;
+  transform: none;
+  transition-delay: calc(.2s + var(--w, 0) * 75ms);
+}
+
+/* typewriter */
+.hvs-sr {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.hvs-caret {
+  display: inline-block;
+  width: 2px;
+  height: 1.15em;
+  margin-inline-start: 3px;
+  vertical-align: -.2em;
+  border-radius: 1px;
+  background: var(--hm-accent-soft);
+  box-shadow: 0 0 8px rgba(156, 200, 255, .8);
+  animation: hvsBlink .9s steps(1) infinite;
+}
+.hvs-caret.is-done { animation: hvsBlink .9s steps(1) 3, hvsCaretOut .4s ease 2.7s forwards; }
+@keyframes hvsBlink { 50% { opacity: 0; } }
+@keyframes hvsCaretOut { to { opacity: 0; } }
 
 #section-hero .hvs__title {
   margin: 0 0 14px;
   color: #fff;
-  font-size: clamp(1.75rem, 3.1vw, 2.9rem);
+  font-size: clamp(1.85rem, 3.3vw, 3.1rem);
   font-weight: 800;
-  line-height: 1.3;
+  line-height: 1.28;
+  text-shadow: 0 2px 28px rgba(0, 0, 0, .28);
   letter-spacing: normal;
   text-transform: none;
   text-wrap: balance;
@@ -295,14 +394,30 @@ html[dir="ltr"] #section-hero.hero-unified .hvs__slide {
 .hvs__duration { inset-inline-end: 14px; }
 .hvs__slide.is-started .hvs__duration { opacity: 0; }
 .hvs__mute {
-  top: 14px;
-  bottom: auto;
   inset-inline-start: 14px;
   min-height: 40px;
   border: 1px solid rgba(255, 255, 255, .3);
   cursor: pointer;
 }
 .hvs__mute[hidden] { display: none; }
+
+/* platform logo over the player (position/size from the site settings); stays during playback */
+.hvs__logo {
+  position: absolute;
+  top: 5%;
+  z-index: 3;
+  width: var(--logo-size, 14%);
+  max-width: 170px;
+  height: auto;
+  opacity: .95;
+  pointer-events: none;
+  user-select: none;
+  filter: drop-shadow(0 4px 14px rgba(0, 0, 0, .5));
+}
+/* physical sides, exactly as chosen in the settings (not mirrored in RTL) */
+.hvs__logo--top-left { left: 4%; }
+.hvs__logo--top-right { right: 4%; }
+.hvs__logo--top { left: 50%; transform: translateX(-50%); }
 .hvs__mute .dm-svg { width: 18px; height: 18px; }
 .hvs__mute .hvs-ico-sound { display: none; }
 .hvs__mute.is-unmuted .hvs-ico-muted { display: none; }
@@ -446,6 +561,15 @@ html[dir="ltr"] .hero-nav__fill { transform-origin: left center; }
     padding-bottom: calc(var(--hm-header) + 76px);
   }
   #section-hero .hero-nav { bottom: calc(var(--hm-header) + 14px); }
+}
+
+@media (max-width: 575px) {
+  .hvs__chips { gap: 6px; margin-bottom: 12px; }
+  .hvs-chip,
+  .de_light a.hvs-chip { min-height: 28px; padding: 0 10px; font-size: .74rem; }
+  /* category + 2 tags on phones */
+  .hvs__chips > .hvs-chip:nth-child(n+4),
+  .de_light .hvs__chips > a.hvs-chip:nth-child(n+4) { display: none; }
 }
 
 /* short screens (landscape phones, small laptops): keep everything inside the hero */
@@ -703,12 +827,21 @@ html[dir="ltr"] .hero-nav__fill { transform-origin: left center; }
 @media (prefers-reduced-motion: reduce) {
   #section-hero.hero-unified .hvs__slide,
   #section-hero.hero-unified .hvs__slide.is-active,
-  .hvs__content > *,
+  .hvs__subtitle,
+  .hvs__desc,
+  .hvs__actions,
+  .hvs-chip,
+  .hvs-word__in,
   .hvs__frame,
   .hvs__poster { transition-duration: .01ms !important; transition-delay: 0s !important; }
-  .hvs__content > *,
+  .hvs__subtitle,
+  .hvs__desc,
+  .hvs__actions,
+  .hvs-chip,
+  .hvs-word__in,
   .hvs__frame,
-  .hvs__poster { transform: none !important; }
+  .hvs__poster { transform: none !important; filter: none !important; }
+  .hvs-caret { display: none; }
   .hero-nav__dot.is-active .hero-nav__fill { animation: none; transform: scaleX(1); }
   .pod-card,
   .pod-card__media img,

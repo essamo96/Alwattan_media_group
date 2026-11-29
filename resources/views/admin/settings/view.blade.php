@@ -233,6 +233,76 @@
                     </div>
                 </div>
 
+                <h5 class="mt-4 mb-5">شكل شرائح الفيديو في الواجهة</h5>
+                @if(!($hero_display_ready ?? false))
+                <div class="alert alert-warning mb-5">خيارات شعار المنصة وصوت الآلة الكاتبة غير مفعّلة بعد على هذا السيرفر: نفّذ <code>php artisan migrate --force</code> ثم أعد فتح الصفحة. (تعمل الواجهة الآن بالقيم الافتراضية.)</div>
+                @else
+                @php
+                    $heroLogoPos = $info->heroLogoPosition();
+                @endphp
+                <div class="row mb-5">
+                    <label class="col-md-3 col-form-label" for="hero_logo_enabled">شعار المنصة فوق المشغّل</label>
+                    <div class="col-md-6">
+                        <div class="form-check form-switch form-check-custom form-check-solid">
+                            <input class="form-check-input" type="checkbox" value="1" name="hero_logo_enabled" id="hero_logo_enabled" {{ $info->heroLogoEnabled() ? 'checked' : '' }}>
+                        </div>
+                        <div class="form-text">يُستخدم شعار العلامة المائية (أعلاه) إن رُفع، وإلا شعار الموقع. يبقى ظاهراً أثناء تشغيل الفيديو.</div>
+                    </div>
+                </div>
+                <div class="row mb-5">
+                    <label class="col-md-3 col-form-label">مكان الشعار</label>
+                    <div class="col-md-6">
+                        <div class="d-flex flex-wrap gap-3 mb-3">
+                            @foreach(\App\Models\Settings::HERO_LOGO_POSITIONS as $pos => $posLabel)
+                                <label class="btn btn-outline btn-outline-dashed btn-active-light-primary d-flex align-items-center gap-2 px-4 py-3 {{ $heroLogoPos === $pos ? 'active' : '' }}" for="hero_logo_{{ $pos }}">
+                                    <input class="form-check-input m-0" type="radio" name="hero_logo_position" value="{{ $pos }}" id="hero_logo_{{ $pos }}" {{ $heroLogoPos === $pos ? 'checked' : '' }}>
+                                    <span class="fw-semibold">{{ $posLabel }}</span>
+                                </label>
+                            @endforeach
+                        </div>
+                        {{-- معاينة مصغّرة لإطار المشغّل ومكان الشعار --}}
+                        <div id="hero_logo_preview" class="position-relative rounded" style="width:240px;aspect-ratio:16/9;background:linear-gradient(135deg,#0b1633,#213478);overflow:hidden">
+                            <img src="{{ $info->heroLogoUrl() }}" alt="" id="hero_logo_preview_img"
+                                style="position:absolute;top:8%;width:{{ $info->heroLogoSize() }}%;{{ ['top-right' => 'right:5%;', 'top' => 'left:50%;transform:translateX(-50%);', 'top-left' => 'left:5%;'][$heroLogoPos] }}">
+                            <span class="position-absolute top-50 start-50 translate-middle d-inline-flex align-items-center justify-content-center rounded-circle" style="width:34px;height:34px;background:rgba(255,255,255,.2);color:#fff">▶</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="row mb-5">
+                    <label class="col-md-3 col-form-label" for="hero_logo_size">حجم الشعار (%)</label>
+                    <div class="col-md-2">
+                        <input type="number" min="6" max="30" name="hero_logo_size" id="hero_logo_size" class="form-control" value="{{ old('hero_logo_size', $info->heroLogoSize()) }}">
+                    </div>
+                    <div class="col-md-4 form-text pt-3">نسبة من عرض المشغّل.</div>
+                </div>
+                <div class="row mb-5">
+                    <label class="col-md-3 col-form-label" for="hero_typewriter_sound">صوت الآلة الكاتبة للوصف</label>
+                    <div class="col-md-6">
+                        <div class="form-check form-switch form-check-custom form-check-solid">
+                            <input class="form-check-input" type="checkbox" value="1" name="hero_typewriter_sound" id="hero_typewriter_sound" {{ $info->heroTypewriterSound() ? 'checked' : '' }}>
+                        </div>
+                        <div class="form-text">يُكتب وصف شريحة الفيديو حرفاً بحرف؛ يُسمع الصوت بعد أول تفاعل للزائر مع الصفحة (سياسة المتصفحات)، ولا يُشغَّل لمن فعّل "تقليل الحركة".</div>
+                    </div>
+                </div>
+                <script>
+                (function () {
+                    var img = document.getElementById('hero_logo_preview_img');
+                    var size = document.getElementById('hero_logo_size');
+                    var map = { 'top-right': { left: 'auto', right: '5%', transform: 'none' }, 'top': { left: '50%', right: 'auto', transform: 'translateX(-50%)' }, 'top-left': { left: '5%', right: 'auto', transform: 'none' } };
+                    document.querySelectorAll('input[name="hero_logo_position"]').forEach(function (r) {
+                        r.addEventListener('change', function () {
+                            var m = map[r.value];
+                            img.style.left = m.left; img.style.right = m.right; img.style.transform = m.transform;
+                            document.querySelectorAll('input[name="hero_logo_position"]').forEach(function (o) { o.closest('label').classList.toggle('active', o.checked); });
+                        });
+                    });
+                    size.addEventListener('input', function () { img.style.width = Math.max(6, Math.min(30, +size.value || 14)) + '%'; });
+                    document.getElementById('hero_logo_enabled').addEventListener('change', function () { img.style.display = this.checked ? '' : 'none'; });
+                    if (!document.getElementById('hero_logo_enabled').checked) img.style.display = 'none';
+                })();
+                </script>
+                @endif
+
                 <h5 class="mt-4 mb-5">قسم البودكاست في الصفحة الرئيسية</h5>
                 <div class="row mb-5">
                     <label class="col-md-3 col-form-label" for="podcast_section_enabled">إظهار القسم</label>

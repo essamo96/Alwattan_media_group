@@ -71,6 +71,12 @@ class HomepageController extends Controller {
         $settings = parent::$data['mysettings'];
         parent::$data['hero_videos'] = collect();
         parent::$data['hero_video_mode'] = $settings->heroVideoMode();
+        parent::$data['hero_display'] = [
+            'logo' => $settings->heroLogoEnabled() ? $settings->heroLogoUrl() : null,
+            'logo_position' => $settings->heroLogoPosition(),
+            'logo_size' => $settings->heroLogoSize(),
+            'typewriter_sound' => $settings->heroTypewriterSound(),
+        ];
         parent::$data['podcast_section'] = null;
         try {
             if (Schema::hasTable('media_items')) {
