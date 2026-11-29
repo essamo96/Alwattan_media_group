@@ -71,7 +71,9 @@ html[dir] header #mainmenu .menu-auth a.menu-auth__profile:focus-visible {
 
 /* ---------- زر الملف الشخصي (كل الأحجام) ---------- */
 html[dir] header #mainmenu .menu-auth i.menu-auth__avatar {
-    display: inline-grid;
+    /* !important: style.css forces `i { display: inline-block !important }`, which disables the
+       grid centring and drops the profile icon to the top of the circle */
+    display: inline-grid !important;
     place-items: center;
     flex: 0 0 auto;
     width: 32px;
