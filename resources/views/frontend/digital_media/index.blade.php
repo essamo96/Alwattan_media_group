@@ -36,7 +36,7 @@
             <div class="row">
                 <div class="col-md-12">
                     <h1 class="title-3">@lang('site.digital_media')</h1>
-                    <p class="fs-5 text-white">@lang('site.podcast') · @lang('site.live_stream') · @lang('site.short_videos') · @lang('site.long_videos')</p>
+                    <p class="fs-5 text-white">@lang('site.podcast') · @lang('site.audio_clips') · @lang('site.live_stream') · @lang('site.short_videos') · @lang('site.long_videos')</p>
                 </div>
             </div>
         </div>
@@ -50,7 +50,7 @@
                 @include('frontend.digital_media.partials.icon', ['name' => 'grid', 'stroke' => '2'])
                 <span>@lang('site.all')</span>
             </a>
-            @foreach(['podcast' => 'site.podcast', 'live' => 'site.live_stream', 'short_video' => 'site.short_videos', 'long_video' => 'site.long_videos'] as $filterType => $filterLabel)
+            @foreach(['podcast' => 'site.podcast', 'audio' => 'site.audio_clips', 'live' => 'site.live_stream', 'short_video' => 'site.short_videos', 'long_video' => 'site.long_videos'] as $filterType => $filterLabel)
                 <a href="{{ route('digital_media.public', ['type' => $filterType]) }}" class="dm-filter{{ $current_type === $filterType ? ' is-active' : '' }}">
                     @include('frontend.digital_media.partials.icon', ['name' => $filterType, 'stroke' => '2'])
                     <span>@lang($filterLabel)</span>

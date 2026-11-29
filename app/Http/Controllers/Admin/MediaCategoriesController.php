@@ -89,7 +89,7 @@ class MediaCategoriesController extends AdminController
         $validator = Validator::make($data, [
             'name_ar' => 'required|string|max:255',
             'name_en' => 'nullable|string|max:255',
-            'type' => 'required|in:podcast,live,short_video,long_video',
+            'type' => 'required|in:' . implode(',', array_keys(MediaCategory::TYPES)),
             'slug' => 'nullable|string|max:255|unique:media_categories,slug',
             'sort_order' => 'nullable|integer',
         ]);
@@ -158,7 +158,7 @@ class MediaCategoriesController extends AdminController
         $validator = Validator::make($data, [
             'name_ar' => 'required|string|max:255',
             'name_en' => 'nullable|string|max:255',
-            'type' => 'required|in:podcast,live,short_video,long_video',
+            'type' => 'required|in:' . implode(',', array_keys(MediaCategory::TYPES)),
             'slug' => 'nullable|string|max:255|unique:media_categories,slug,' . $id,
             'sort_order' => 'nullable|integer',
         ]);

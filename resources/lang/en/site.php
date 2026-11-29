@@ -61,6 +61,7 @@ return [
     'email' => 'Email',
     'digital_media' => 'Digital Media',
     'podcast' => 'Podcast',
+    'audio_clips' => 'Audio',
     'live_stream' => 'Live Stream',
     'short_videos' => 'Short Videos',
     'long_videos' => 'Long Videos',

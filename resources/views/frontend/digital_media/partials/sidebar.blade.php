@@ -2,6 +2,7 @@
     $featured = $digital_media_featured ?? [];
     $tabs = [
         'podcast' => ['label' => __('site.podcast')],
+        'audio' => ['label' => __('site.audio_clips')],
         'live' => ['label' => __('site.live_stream')],
         'short_video' => ['label' => __('site.short_videos')],
         'long_video' => ['label' => __('site.long_videos')],

@@ -6,6 +6,7 @@
     $type = optional($item->category)->type;
     $typeLabels = [
         'podcast' => __('site.podcast'),
+        'audio' => __('site.audio_clips'),
         'live' => __('site.live_stream'),
         'short_video' => __('site.short_videos'),
         'long_video' => __('site.long_videos'),

@@ -30,6 +30,7 @@ class MediaCategory extends Model
 
     public const TYPES = [
         'podcast' => ['ar' => 'بودكاست', 'en' => 'Podcast'],
+        'audio' => ['ar' => 'الصوتيات', 'en' => 'Audio'],
         'live' => ['ar' => 'بث مباشر', 'en' => 'Live'],
         'short_video' => ['ar' => 'فيديوهات قصيرة', 'en' => 'Short Videos'],
         'long_video' => ['ar' => 'فيديوهات طويلة', 'en' => 'Long Videos'],

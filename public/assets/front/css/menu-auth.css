@@ -76,6 +76,8 @@ html[dir] header #mainmenu .menu-auth i.menu-auth__avatar {
     flex: 0 0 auto;
     width: 32px;
     height: 32px;
+    margin: 0;
+    padding: 0;
     border-radius: 50%;
     background: linear-gradient(135deg, var(--secondary-color, #0077ff), var(--primary-color-1, #213478));
     box-shadow: 0 0 0 2px rgba(255, 255, 255, .25);
@@ -94,6 +96,7 @@ html[dir] header #mainmenu .menu-auth i.menu-auth__avatar svg {
     width: 18px;
     height: 18px;
     display: block;
+    margin: 0;
     color: #fff;
 }
 html[dir] header #mainmenu .menu-auth b.menu-auth__unread {

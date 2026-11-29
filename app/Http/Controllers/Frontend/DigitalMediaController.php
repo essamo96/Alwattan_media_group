@@ -358,7 +358,7 @@ class DigitalMediaController extends Controller
 
     public static function featuredByType(int $limit = 4): array
     {
-        $types = ['podcast', 'live', 'short_video', 'long_video'];
+        $types = ['podcast', 'audio', 'live', 'short_video', 'long_video'];
         $out = [];
         foreach ($types as $type) {
             $out[$type] = MediaItem::with('category')

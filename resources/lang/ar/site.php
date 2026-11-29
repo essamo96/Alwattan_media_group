@@ -61,6 +61,7 @@ return [
     'email' => 'البريد الإلكتروني',
     'digital_media' => 'الإعلام الرقمي',
     'podcast' => 'البودكاست',
+    'audio_clips' => 'الصوتيات',
     'live_stream' => 'البث المباشر',
     'short_videos' => 'الفيديوهات القصيرة',
     'long_videos' => 'الفيديوهات الطويلة',

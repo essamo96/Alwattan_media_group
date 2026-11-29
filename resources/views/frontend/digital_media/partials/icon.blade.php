@@ -17,6 +17,7 @@
         'lock' => '<rect x="4" y="11" width="16" height="10" rx="2.5"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/>',
         // content-type icons (one per digital-media section)
         'podcast' => '<circle cx="12" cy="10" r="2"/><path d="M8.46 13.54a5 5 0 1 1 7.08 0"/><path d="M5.99 16.01a8.5 8.5 0 1 1 12.02 0"/><path d="M12 12v9"/>',
+        'audio' => '<path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>',
         'live' => '<circle cx="12" cy="12" r="2" fill="currentColor" stroke="none"/><path d="M16.24 7.76a6 6 0 0 1 0 8.48M7.76 16.24a6 6 0 0 1 0-8.48M19.07 4.93a10 10 0 0 1 0 14.14M4.93 19.07a10 10 0 0 1 0-14.14"/>',
         'short_video' => '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 9.3v5.4l4.3-2.7z" fill="currentColor"/>',
         'long_video' => '<rect x="3" y="3" width="18" height="18" rx="2.5"/><path d="M7.5 3v18M16.5 3v18M3 7.5h4.5M3 12h18M3 16.5h4.5M16.5 7.5H21M16.5 16.5H21"/>',
