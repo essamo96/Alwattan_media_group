@@ -5,40 +5,55 @@
 @php($active_menu = 'purchases')
 
 @section('content')
-@php
-$statusMap = [
-    'new' => ['ar' => 'جديد', 'class' => 'badge-light-primary'],
-    'in_review' => ['ar' => 'قيد المراجعة', 'class' => 'badge-light-warning'],
-    'approved' => ['ar' => 'مقبول', 'class' => 'badge-light-success'],
-    'rejected' => ['ar' => 'مرفوض', 'class' => 'badge-light-danger'],
-];
-@endphp
 <div class="card">
-    <div class="card-body">
-        <table class="table align-middle table-row-dashed fs-6 gy-5">
-            <thead>
-                <tr class="text-gray-400 fw-bold fs-7 text-uppercase">
-                    <th>{{ __('المحتوى') }}</th>
-                    <th>{{ __('الحالة') }}</th>
-                    <th>{{ __('ملاحظة الإدارة') }}</th>
-                    <th>{{ __('التاريخ') }}</th>
-                </tr>
-            </thead>
-            <tbody>
-                @forelse($purchases as $p)
-                    @php($m = $statusMap[$p->status] ?? ['ar' => $p->status, 'class' => 'badge-light'])
-                    <tr>
-                        <td>{{ optional($p->mediaItem)->title_ar }}</td>
-                        <td><span class="badge {{ $m['class'] }}">{{ $m['ar'] }}</span></td>
-                        <td>{{ $p->admin_note ?: '—' }}</td>
-                        <td>{{ $p->created_at->format('Y-m-d') }}</td>
-                    </tr>
-                @empty
-                    <tr><td colspan="4" class="text-center text-muted py-10">{{ __('لا توجد طلبات شراء') }}</td></tr>
-                @endforelse
-            </tbody>
-        </table>
-        {{ $purchases->links() }}
+    <div class="card-header border-0 pt-6">
+        <h3 class="card-title">{{ __('طلبات شراء المقاطع') }}</h3>
+        <div class="card-toolbar">
+            <a href="{{ url('/' . app()->getLocale() . '/digital-media') }}" class="btn btn-sm btn-light-primary">{{ __('تصفح الإعلام الرقمي') }}</a>
+        </div>
+    </div>
+    <div class="card-body pt-0">
+        @if($purchases->count())
+            <div class="table-responsive">
+                <table class="table align-middle fs-6 gy-4 pt-table mb-0">
+                    <thead>
+                        <tr>
+                            <th class="min-w-250px">{{ __('المحتوى') }}</th>
+                            <th>{{ __('الحالة') }}</th>
+                            <th class="min-w-200px">{{ __('ملاحظة الإدارة') }}</th>
+                            <th>{{ __('التاريخ') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach($purchases as $p)
+                            <tr>
+                                <td data-label="{{ __('المحتوى') }}">
+                                    <div class="d-flex align-items-center gap-3">
+                                        @include('portal.partials.media-thumb', ['item' => $p->mediaItem])
+                                        @if($p->mediaItem)
+                                            <a href="{{ route('digital_media.public', ['media' => $p->media_item_id]) }}" class="pt-media-title">{{ $p->mediaItem->localizedTitle() }}</a>
+                                        @else
+                                            <span class="text-muted">—</span>
+                                        @endif
+                                    </div>
+                                </td>
+                                <td data-label="{{ __('الحالة') }}">@include('portal.partials.purchase-status', ['status' => $p->status])</td>
+                                <td data-label="{{ __('ملاحظة الإدارة') }}">{{ $p->admin_note ?: '—' }}</td>
+                                <td data-label="{{ __('التاريخ') }}" class="text-nowrap">{{ optional($p->created_at)->format('Y-m-d') }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+            @if($purchases->hasPages())
+                <div class="mt-6 d-flex justify-content-center">{{ $purchases->links() }}</div>
+            @endif
+        @else
+            <div class="pt-empty">
+                <i class="ki-duotone ki-handcart fs-4x text-gray-300"></i>
+                <span class="fs-6">{{ __('لا توجد طلبات شراء') }}</span>
+            </div>
+        @endif
     </div>
 </div>
 @endsection

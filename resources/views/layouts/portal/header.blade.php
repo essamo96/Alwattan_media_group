@@ -7,16 +7,16 @@
         </div>
         <div class="d-flex align-items-center flex-grow-1 flex-lg-grow-0">
             <a href="{{ route('portal.dashboard') }}" class="d-lg-none">
-                <img alt="Logo" src="{{ asset('assets/metronic/media/logos/default-small.svg') }}" class="h-30px" />
+                <img alt="{{ __('مجموعة الوطن الإعلامية') }}" src="{{ asset('assets/front/images/mediagrope.png') }}" class="h-35px" />
             </a>
         </div>
         <div class="d-flex align-items-stretch justify-content-between flex-lg-grow-1">
             <div class="app-header-menu"></div>
             <div class="app-navbar flex-shrink-0">
-                {{-- Language --}}
+                {{-- Back to the public site (the old switchTo= language route points to a removed method) --}}
                 <div class="app-navbar-item ms-1 ms-md-3">
-                    <a href="{{ url('switchTo=' . (app()->getLocale() === 'ar' ? 'en' : 'ar')) }}" class="btn btn-icon btn-custom btn-icon-muted btn-active-icon-primary w-35px h-35px">
-                        <span class="fs-7 fw-bold">{{ app()->getLocale() === 'ar' ? 'EN' : 'ع' }}</span>
+                    <a href="{{ url('/' . app()->getLocale()) }}" class="btn btn-icon btn-custom btn-icon-muted btn-active-icon-primary w-35px h-35px" title="{{ __('العودة للموقع') }}" data-bs-toggle="tooltip" data-bs-placement="bottom">
+                        <i class="ki-duotone ki-home-2 fs-1"><span class="path1"></span><span class="path2"></span></i>
                     </a>
                 </div>
                 {{-- Theme --}}
@@ -70,24 +70,34 @@
                 </div>
                 {{-- User --}}
                 <div class="app-navbar-item ms-1 ms-md-3" data-kt-menu-trigger="{default: 'click'}" data-kt-menu-placement="bottom-end">
-                    <div class="cursor-pointer symbol symbol-35px symbol-md-40px">
-                        <span class="symbol-label bg-light-primary text-primary fw-bold">{{ mb_substr(auth('member')->user()->name ?? 'U', 0, 1) }}</span>
+                    <div class="cursor-pointer symbol symbol-35px symbol-md-40px symbol-circle pt-avatar">
+                        <span class="symbol-label"><i class="ki-duotone ki-user fs-2"><span class="path1"></span><span class="path2"></span></i></span>
                     </div>
-                    <div class="menu menu-sub menu-sub-dropdown menu-column menu-rounded menu-gray-800 w-200px py-4" data-kt-menu="true">
+                    <div class="menu menu-sub menu-sub-dropdown menu-column menu-rounded menu-gray-800 w-250px py-4 pt-user-menu" data-kt-menu="true">
                         <div class="menu-item px-3">
                             <div class="menu-content d-flex align-items-center px-3">
-                                <div>
-                                    <div class="fw-bold">{{ auth('member')->user()->name ?? '' }}</div>
-                                    <div class="text-muted fs-8">{{ auth('member')->user()->username ?? '' }}</div>
+                                <div class="symbol symbol-45px symbol-circle pt-avatar me-3">
+                                    <span class="symbol-label"><i class="ki-duotone ki-user fs-1"><span class="path1"></span><span class="path2"></span></i></span>
+                                </div>
+                                <div class="min-w-0">
+                                    <div class="fw-bold text-gray-900 text-truncate">{{ auth('member')->user()->name ?? '' }}</div>
+                                    <div class="text-muted fs-8 text-truncate" dir="ltr">{{ auth('member')->user()->email ?? '' }}</div>
                                 </div>
                             </div>
                         </div>
                         <div class="separator my-2"></div>
                         <div class="menu-item px-5">
-                            <a href="{{ route('portal.password.change') }}" class="menu-link px-5">{{ __('تغيير كلمة المرور') }}</a>
+                            <a href="{{ route('portal.dashboard') }}" class="menu-link px-5"><i class="ki-duotone ki-element-11 fs-4 me-2 text-primary"><span class="path1"></span><span class="path2"></span><span class="path3"></span><span class="path4"></span></i>{{ __('لوحة التحكم') }}</a>
                         </div>
                         <div class="menu-item px-5">
-                            <a href="{{ route('portal.logout') }}" class="menu-link px-5">{{ __('تسجيل الخروج') }}</a>
+                            <a href="{{ route('portal.password.change') }}" class="menu-link px-5"><i class="ki-duotone ki-lock-2 fs-4 me-2 text-primary"><span class="path1"></span><span class="path2"></span><span class="path3"></span><span class="path4"></span><span class="path5"></span></i>{{ __('تغيير كلمة المرور') }}</a>
+                        </div>
+                        <div class="menu-item px-5">
+                            <a href="{{ url('/' . app()->getLocale()) }}" class="menu-link px-5"><i class="ki-duotone ki-home-2 fs-4 me-2 text-primary"><span class="path1"></span><span class="path2"></span></i>{{ __('العودة للموقع') }}</a>
+                        </div>
+                        <div class="separator my-2"></div>
+                        <div class="menu-item px-5">
+                            <a href="{{ route('portal.logout') }}" class="menu-link px-5 text-danger"><i class="ki-duotone ki-exit-right fs-4 me-2 text-danger"><span class="path1"></span><span class="path2"></span></i>{{ __('تسجيل الخروج') }}</a>
                         </div>
                     </div>
                 </div>

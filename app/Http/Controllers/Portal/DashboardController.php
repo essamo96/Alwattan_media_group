@@ -19,9 +19,16 @@ class DashboardController extends Controller
             'active_menu' => 'dashboard',
             'member' => $member,
             'favorites_count' => MediaFavorite::where('member_id', $member->id)->count(),
+            'saves_count' => MediaSave::where('member_id', $member->id)->count(),
             'comments_count' => MediaComment::where('member_id', $member->id)->count(),
             'purchases_count' => MediaPurchaseRequest::where('member_id', $member->id)->count(),
             'unread_notifications' => $member->unreadNotifications()->count(),
+            'latest_notifications' => $member->notifications()->take(5)->get(),
+            'recent_purchases' => MediaPurchaseRequest::with('mediaItem')
+                ->where('member_id', $member->id)
+                ->orderByDesc('id')
+                ->take(4)
+                ->get(),
         ]);
     }
 

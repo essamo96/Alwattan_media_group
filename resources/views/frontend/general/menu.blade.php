@@ -117,7 +117,7 @@
                         @php($portalUnread = $portalMember->isApproved() ? $portalMember->unreadNotifications()->count() : 0)
                         <li class="has-children menu-auth menu-auth--member">
                             <a href="{{ route('portal.dashboard') }}" class="menu-auth__profile" title="@lang('site.my_portal')">
-                                <i class="menu-auth__avatar" aria-hidden="true">{{ mb_strtoupper(mb_substr(trim($portalMember->name), 0, 1)) }}<b class="menu-auth__unread js-member-unread{{ $portalUnread > 0 ? '' : ' d-none' }}">{{ $portalUnread > 99 ? '99+' : $portalUnread }}</b></i>
+                                <i class="menu-auth__avatar" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="8.2" r="4.2"/><path d="M3.8 20.4c.9-3.9 4.2-6.4 8.2-6.4s7.3 2.5 8.2 6.4c.1.6-.3 1.1-.9 1.1H4.7c-.6 0-1-.5-.9-1.1z"/></svg><b class="menu-auth__unread js-member-unread{{ $portalUnread > 0 ? '' : ' d-none' }}">{{ $portalUnread > 99 ? '99+' : $portalUnread }}</b></i>
                                 <bdi class="menu-auth__name">{{ \Illuminate\Support\Str::before(trim($portalMember->name), ' ') ?: $portalMember->name }}</bdi>
                                 <span></span>
                             </a>

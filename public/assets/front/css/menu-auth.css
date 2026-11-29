@@ -89,6 +89,13 @@ html[dir] header #mainmenu .menu-auth i.menu-auth__avatar {
 html[dir] header #mainmenu .menu-auth i.menu-auth__avatar {
     position: relative;
 }
+/* default profile icon (no personal photo) */
+html[dir] header #mainmenu .menu-auth i.menu-auth__avatar svg {
+    width: 18px;
+    height: 18px;
+    display: block;
+    color: #fff;
+}
 html[dir] header #mainmenu .menu-auth b.menu-auth__unread {
     position: absolute;
     top: -5px;
