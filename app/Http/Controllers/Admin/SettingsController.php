@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use App\Models\MediaCategory;
 use App\Models\News;
 use App\Models\Settings;
 use App\Support\MediaUpload;
@@ -36,6 +37,10 @@ class SettingsController extends AdminController {
         $info = Settings::findOrFail(1);
         if ($info) {
             parent::$data['info'] = $info;
+            parent::$data['media_settings_ready'] = Schema::hasColumn('settings', 'media_encryption_enabled');
+            parent::$data['media_categories'] = Schema::hasTable('media_categories')
+                ? MediaCategory::where('is_active', true)->orderBy('sort_order')->get()
+                : collect();
             return view('admin.settings.view', parent::$data);
         } else {
             $request->session()->flash('danger', self::NOT_FOUND);
@@ -60,6 +65,21 @@ class SettingsController extends AdminController {
             $save_data['watermark_position'] = $request->get('watermark_position', 'bottom-right');
             $save_data['watermark_opacity'] = (int) $request->get('watermark_opacity', 70);
             $save_data['watermark_size'] = (int) $request->get('watermark_size', 15);
+
+            // الإعلام الرقمي: التشفير + سلايدر الفيديوهات + قسم البودكاست
+            $save_data['media_encryption_enabled'] = $request->has('media_encryption_enabled') ? 1 : 0;
+            $save_data['hero_video_mode'] = in_array($request->get('hero_video_mode'), Settings::HERO_VIDEO_MODES, true)
+                ? $request->get('hero_video_mode')
+                : 'click';
+            $save_data['podcast_section_enabled'] = $request->has('podcast_section_enabled') ? 1 : 0;
+            $save_data['podcast_section_category_id'] = (int) $request->get('podcast_section_category_id') ?: null;
+            $save_data['podcast_section_limit'] = max(1, min(12, (int) $request->get('podcast_section_limit', 6)));
+            foreach (['podcast_section_title_ar', 'podcast_section_title_en', 'podcast_section_description_ar', 'podcast_section_description_en'] as $field) {
+                $save_data[$field] = trim((string) $request->get($field, '')) ?: null;
+            }
+
+            // النشر عبر FTP لا يشغّل migrate: لا نرسل أعمدة غير موجودة بعد حتى لا يفشل الحفظ كله.
+            $save_data = array_intersect_key($save_data, array_flip(Schema::getColumnListing('settings')));
 
             $title_ar = $request->get('title_ar');
             $title_en = $request->get('title_en');

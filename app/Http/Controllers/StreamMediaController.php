@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\MediaItem;
+use App\Support\MediaPlayback;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
@@ -43,7 +44,14 @@ class StreamMediaController extends Controller
             abort(404);
         }
 
-        $ttl = now()->addSeconds((int) config('digital_media.stream_url_ttl', 300));
+        // The playlist link itself stays short-lived (5 min to start watching), but hls.js requests
+        // the key and segments progressively while the video plays: they must stay valid for the
+        // whole viewing, or a video longer than the TTL stops mid-way with 403 errors.
+        $baseTtl = (int) config('digital_media.stream_url_ttl', 300);
+        $viewing = (int) $item->duration > 0
+            ? (int) $item->duration + $baseTtl * 2
+            : (int) config('digital_media.file_url_ttl', 14400);
+        $ttl = now()->addSeconds(max($baseTtl, $viewing));
         $content = $disk->get($path);
 
         // Rewrite relative key + segment names to short-lived signed URLs
@@ -100,6 +108,28 @@ class StreamMediaController extends Controller
         return response($disk->get($path), 200, [
             'Content-Type' => 'application/octet-stream',
             'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    /**
+     * Unencrypted original (published while media encryption was switched off).
+     * BinaryFileResponse answers Range requests, so the browser can seek.
+     */
+    public function file(Request $request, $id)
+    {
+        $item = $this->publishedItem($id);
+        $disk = Storage::disk('private');
+        $path = (string) $item->raw_file_path;
+
+        if ($path === '' || !$disk->exists($path)) {
+            abort(404);
+        }
+
+        return response()->file($disk->path($path), [
+            'Content-Type' => MediaPlayback::mimeFor($path, $item->media_type),
+            'Content-Disposition' => 'inline',
+            'Cache-Control' => 'private, no-store',
             'X-Content-Type-Options' => 'nosniff',
         ]);
     }

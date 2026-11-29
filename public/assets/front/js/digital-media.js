@@ -149,7 +149,8 @@
         '</div>';
     }
 
-    function mountHlsPlayer(playlistUrl, isAudio, poster, meta) {
+    // kind: 'hls' (default — encrypted playlist) or 'file' (original upload, encryption switched off)
+    function mountHlsPlayer(playlistUrl, isAudio, poster, meta, kind) {
         var stage = $('#dm-player-stage');
         destroyPlayer();
 
@@ -184,7 +185,11 @@
             ['pause', 'ended', 'waiting'].forEach(function (ev) { el.addEventListener(ev, function () { shell.classList.remove('is-playing'); }); });
         }
 
-        if (window.Hls && Hls.isSupported()) {
+        if (kind === 'file') {
+            el.preload = 'metadata';
+            el.src = playlistUrl;
+            plyrInstance = new Plyr(el, plyrOptions);
+        } else if (window.Hls && Hls.isSupported()) {
             hlsInstance = new Hls({
                 enableWorker: true,
                 lowLatencyMode: false,
@@ -587,6 +592,8 @@
         var meta = { title: data.title, category: data.category };
         if (data.source_type === 'upload' && data.stream && data.stream.playlist) {
             mountHlsPlayer(data.stream.playlist, data.media_type === 'audio', data.thumbnail, meta);
+        } else if (data.source_type === 'upload' && data.stream && data.stream.file) {
+            mountHlsPlayer(data.stream.file, data.media_type === 'audio', data.thumbnail, meta, 'file');
         } else if (data.embed_url && data.embed_url !== data.external_url) {
             mountEmbed(data.embed_url);
         } else if (data.external_url) {

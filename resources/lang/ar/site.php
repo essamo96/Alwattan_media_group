@@ -117,4 +117,18 @@ return [
     'loading' => 'جارٍ التحميل…',
     'purchasable' => 'متاح للشراء',
         //-------------------------------------//
+    // homepage video slider + podcast section
+    'hero_videos_label' => 'فيديوهات مختارة من الإعلام الرقمي',
+    'play_video' => 'تشغيل الفيديو',
+    'pause_video' => 'إيقاف مؤقت',
+    'view_more' => 'عرض المزيد',
+    'unmute' => 'تفعيل الصوت',
+    'mute' => 'كتم الصوت',
+    'previous_slide' => 'الشريحة السابقة',
+    'next_slide' => 'الشريحة التالية',
+    'slide_of' => 'الشريحة :current من :total',
+    'all_episodes' => 'كل الحلقات',
+    'listen_now' => 'استمع الآن',
+    'episode_duration' => 'مدة الحلقة',
+    'podcast_intro_default' => 'حكايات حقيقية بأصوات أصحابها، حلقات تُروى من قلب الحدث.',
 ];

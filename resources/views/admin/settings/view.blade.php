@@ -195,6 +195,93 @@
                     </div>
                 </div>
             </div>
+            <hr class="my-8">
+            <h4 class="mb-5">الإعلام الرقمي</h4>
+            @if(!($media_settings_ready ?? false))
+            <div class="alert alert-warning mb-5">إعدادات الإعلام الرقمي غير مفعّلة بعد على هذا السيرفر: نفّذ <code>php artisan migrate --force</code> ثم أعد فتح الصفحة. بقية الإعدادات تُحفظ بشكل طبيعي.</div>
+            @else
+            <div class="row">
+                <div class="row mb-5">
+                    <label class="col-md-3 col-form-label" for="media_encryption_enabled">تفعيل تشفير فيديوهات الإعلام الرقمي</label>
+                    <div class="col-md-6">
+                        <div class="form-check form-switch form-check-custom form-check-solid">
+                            <input class="form-check-input" type="checkbox" value="1" name="media_encryption_enabled" id="media_encryption_enabled" {{ $info->mediaEncryptionEnabled() ? 'checked' : '' }} onchange="this.nextElementSibling.textContent = this.checked ? 'مفعّل' : 'غير مفعّل'">
+                            <label class="form-check-label fw-semibold" style="margin-inline-start: .85rem" for="media_encryption_enabled">{{ $info->mediaEncryptionEnabled() ? 'مفعّل' : 'غير مفعّل' }}</label>
+                        </div>
+                        <div class="form-text">
+                            <strong>مفعّل:</strong> تُشفَّر الملفات المرفوعة (AES-128 HLS عبر FFmpeg) وتُبث بروابط موقّعة قصيرة العمر.<br>
+                            <strong>غير مفعّل:</strong> تُنشر الملفات المرفوعة فوراً وتُشغَّل مباشرة من الملف الأصلي بدون تشفير (مفيد إن كانت الاستضافة لا تدعم FFmpeg).
+                            الملفات المشفّرة سابقاً تبقى تعمل كما هي، ويمكن تشفير أي ملف نُشر بدون تشفير لاحقاً من شاشة تعديله.
+                        </div>
+                    </div>
+                </div>
+                <div class="row mb-5">
+                    <label class="col-md-3 col-form-label">تشغيل فيديوهات سلايدر الواجهة</label>
+                    <div class="col-md-6">
+                        @php($heroMode = $info->heroVideoMode())
+                        <div class="form-check form-check-custom form-check-solid mb-3">
+                            <input class="form-check-input" type="radio" name="hero_video_mode" value="click" id="hero_mode_click" {{ $heroMode === 'click' ? 'checked' : '' }}>
+                            <label class="form-check-label" for="hero_mode_click">التشغيل فقط عند الضغط على زر "تشغيل الفيديو" (موصى به — أخف على الصفحة وباقة الزائر)</label>
+                        </div>
+                        <div class="form-check form-check-custom form-check-solid">
+                            <input class="form-check-input" type="radio" name="hero_video_mode" value="autoplay_muted" id="hero_mode_autoplay" {{ $heroMode === 'autoplay_muted' ? 'checked' : '' }}>
+                            <label class="form-check-label" for="hero_mode_autoplay">تشغيل تلقائي مكتوم الصوت مع زر لتفعيل الصوت</label>
+                        </div>
+                        <div class="form-text">يُختار ما يظهر في السلايدر من شاشة كل وسيط: الإعلام الرقمي ← الوسائط ← تعديل ← تبويب "سلايدر الواجهة". التشغيل التلقائي يتوقف لمن فعّل "تقليل الحركة" في جهازه.</div>
+                    </div>
+                </div>
+
+                <h5 class="mt-4 mb-5">قسم البودكاست في الصفحة الرئيسية</h5>
+                <div class="row mb-5">
+                    <label class="col-md-3 col-form-label" for="podcast_section_enabled">إظهار القسم</label>
+                    <div class="col-md-6">
+                        <div class="form-check form-switch form-check-custom form-check-solid">
+                            <input class="form-check-input" type="checkbox" value="1" name="podcast_section_enabled" id="podcast_section_enabled" {{ $info->podcastSectionEnabled() ? 'checked' : '' }}>
+                        </div>
+                        <div class="form-text">لا يظهر القسم إن لم توجد حلقات منشورة في التصنيف المختار.</div>
+                    </div>
+                </div>
+                <div class="row mb-5">
+                    <label class="col-md-3 col-form-label">عنوان القسم عربي</label>
+                    <div class="col-md-6">
+                        <input type="text" name="podcast_section_title_ar" class="form-control" maxlength="255" value="{{ old('podcast_section_title_ar', $info->podcast_section_title_ar) }}" placeholder="{{ \App\Models\Settings::DEFAULT_PODCAST_TITLE['ar'] }}">
+                    </div>
+                </div>
+                <div class="row mb-5">
+                    <label class="col-md-3 col-form-label">عنوان القسم انجليزي</label>
+                    <div class="col-md-6">
+                        <input type="text" name="podcast_section_title_en" class="form-control" maxlength="255" dir="ltr" value="{{ old('podcast_section_title_en', $info->podcast_section_title_en) }}" placeholder="{{ \App\Models\Settings::DEFAULT_PODCAST_TITLE['en'] }}">
+                    </div>
+                </div>
+                <div class="row mb-5">
+                    <label class="col-md-3 col-form-label">وصف القسم عربي</label>
+                    <div class="col-md-9">
+                        <textarea name="podcast_section_description_ar" class="form-control" rows="3" style="resize: none">{{ old('podcast_section_description_ar', $info->podcast_section_description_ar) }}</textarea>
+                    </div>
+                </div>
+                <div class="row mb-5">
+                    <label class="col-md-3 col-form-label">وصف القسم انجليزي</label>
+                    <div class="col-md-9">
+                        <textarea name="podcast_section_description_en" class="form-control" rows="3" dir="ltr" style="resize: none">{{ old('podcast_section_description_en', $info->podcast_section_description_en) }}</textarea>
+                    </div>
+                </div>
+                <div class="row mb-5">
+                    <label class="col-md-3 col-form-label">مصدر الحلقات</label>
+                    <div class="col-md-4">
+                        <select name="podcast_section_category_id" class="form-select">
+                            <option value="">كل تصنيفات البودكاست</option>
+                            @foreach($media_categories as $cat)
+                                <option value="{{ $cat->id }}" {{ (int) $info->podcast_section_category_id === (int) $cat->id ? 'selected' : '' }}>{{ $cat->name_ar }} ({{ \App\Models\MediaCategory::TYPES[$cat->type]['ar'] ?? $cat->type }})</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <label class="col-md-2 col-form-label">عدد الحلقات</label>
+                    <div class="col-md-2">
+                        <input type="number" min="1" max="12" name="podcast_section_limit" class="form-control" value="{{ old('podcast_section_limit', $info->podcastSectionLimit()) }}">
+                    </div>
+                </div>
+            </div>
+            @endif
             <div class="d-flex justify-content-end mt-5">
                 <button type="submit" class="btn btn-primary">حفظ</button>
             </div>

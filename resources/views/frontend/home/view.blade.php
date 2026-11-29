@@ -4,9 +4,12 @@
 @section('css')
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/plyr@3.7.8/dist/plyr.css" />
 <link href="{{ asset_v('assets/front/css/digital-media.css') }}" rel="stylesheet" />
+<link href="{{ asset_v('assets/front/css/home-media.css') }}" rel="stylesheet" />
 @endsection
 
 @section('content')
+{{-- سلايدر فيديوهات المحتوى الرقمي: يظهر قبل السلايدر الحالي فقط عند وجود فيديوهات محددة له --}}
+@include('frontend.home.partials.hero-video-slider')
 <!-- parallax section -->
 {{-- النصوص متموضعة مطلقاً فوق الصور/الموجات (hero-slider.css) حتى لا تدخل
      تدفق التخطيط ولا تتعارض مع الخطوط المتحركة. --}}
@@ -145,8 +148,13 @@
     </div>
 </section>
 <!-- section close -->
-@include('frontend.digital_media.partials.player-modal')
 @endif
+
+{{-- قسم البودكاست المستقل ("أصوات من غزة") --}}
+@include('frontend.home.partials.podcast-section')
+
+{{-- المشغّل المنبثق مشترك بين الشريط الجانبي وقسم البودكاست وزر "عرض المزيد" في سلايدر الفيديوهات --}}
+@include('frontend.digital_media.partials.player-modal')
 
 @if(sizeof($achievements) > 0)
 <!-- section begin -->
@@ -309,4 +317,7 @@
 
 @section('js')
 @include('frontend.digital_media.partials.player-scripts')
+@if(($hero_videos ?? collect())->isNotEmpty())
+<script src="{{ asset_v('assets/front/js/home-media.js') }}" defer></script>
+@endif
 @endsection

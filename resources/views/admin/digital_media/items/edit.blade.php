@@ -26,6 +26,7 @@
                 <li class="nav-item"><a class="nav-link" data-bs-toggle="tab" href="#tab_en">English</a></li>
                 <li class="nav-item"><a class="nav-link" data-bs-toggle="tab" href="#tab_source">المصدر والملف</a></li>
                 <li class="nav-item"><a class="nav-link" data-bs-toggle="tab" href="#tab_meta">الإعدادات</a></li>
+                <li class="nav-item"><a class="nav-link" data-bs-toggle="tab" href="#tab_hero">سلايدر الواجهة</a></li>
             </ul>
 
             <div class="tab-content">
@@ -65,7 +66,7 @@
                         <div class="col-md-6">
                             <div class="form-check form-check-custom form-check-solid mb-3">
                                 <input class="form-check-input" type="radio" name="source_type" value="upload" id="src_upload" {{ old('source_type', $info->source_type) === 'upload' ? 'checked' : '' }}>
-                                <label class="form-check-label" for="src_upload">رفع ملف (تشفير HLS محلي)</label>
+                                <label class="form-check-label" for="src_upload">رفع ملف ({{ ($encryption_enabled ?? true) ? 'تشفير HLS محلي' : 'بدون تشفير — تشغيل مباشر' }})</label>
                             </div>
                             <div class="form-check form-check-custom form-check-solid">
                                 <input class="form-check-input" type="radio" name="source_type" value="external" id="src_external" {{ old('source_type', $info->source_type) === 'external' ? 'checked' : '' }}>
@@ -90,7 +91,25 @@
                         @elseif($info->status === 'processing')
                         <div class="alert alert-warning mb-5">جاري تشفير وتقسيم الملف…</div>
                         @elseif($info->status === 'failed')
-                        <div class="alert alert-danger mb-5">فشل التشفير السابق — ارفع ملفاً جديداً لإعادة المعالجة</div>
+                        <div class="alert alert-danger mb-5">
+                            فشل التشفير السابق — ارفع ملفاً جديداً لإعادة المعالجة
+                            @if(!($encryption_enabled ?? true) && $info->hasDirectFile())
+                                <div class="mt-2 fs-7">التشفير معطّل الآن من الإعدادات: اضغط "حفظ" لنشر الملف الأصلي مباشرة بدون تشفير.</div>
+                            @endif
+                        </div>
+                        @elseif($info->status === 'published' && $info->hasDirectFile())
+                        <div class="alert alert-warning mb-5">
+                            <div>الملف منشور <strong>بدون تشفير</strong> ويُشغَّل مباشرة من الملف الأصلي.</div>
+                            @if($encryption_enabled ?? true)
+                            <div class="form-check form-check-custom form-check-solid mt-3">
+                                <input class="form-check-input" type="checkbox" value="1" name="encrypt_now" id="encrypt_now">
+                                <label class="form-check-label" for="encrypt_now">تشفير هذا الملف الآن عند الحفظ (AES-128 HLS)</label>
+                            </div>
+                            @endif
+                        </div>
+                        @endif
+                        @if(!($encryption_enabled ?? true))
+                        <div class="alert alert-light-info mb-5 fs-7">تشفير الوسائط معطّل من إعدادات الموقع: أي ملف جديد يُرفع هنا يُنشر مباشرة بدون تشفير.</div>
                         @endif
                         <div class="row mb-5">
                             <label class="col-md-3 col-form-label">رفع / استبدال ملف</label>
@@ -170,6 +189,13 @@
                         </div>
                     </div>
                     <div class="row mb-5">
+                        <label class="col-md-3 col-form-label" for="duration">المدة</label>
+                        <div class="col-md-3">
+                            <input type="text" name="duration" id="duration" class="form-control" dir="ltr" inputmode="numeric" value="{{ old('duration', $info->durationLabel()) }}" placeholder="12:30">
+                            <div class="form-text">تظهر على بطاقات الحلقات. اختيارية للملفات المرفوعة (تُحسب تلقائياً عند توفر FFmpeg)، وتُكتب يدوياً للروابط الخارجية.</div>
+                        </div>
+                    </div>
+                    <div class="row mb-5">
                         <label class="col-md-3 col-form-label">الترتيب</label>
                         <div class="col-md-6">
                             <input type="number" name="sort_order" class="form-control" value="{{ old('sort_order', $info->sort_order) }}">
@@ -192,6 +218,8 @@
                         </div>
                     </div>
                 </div>
+
+                @include('admin.digital_media.items.partials.hero-fields')
             </div>
 
             <div class="d-flex justify-content-end mt-5">

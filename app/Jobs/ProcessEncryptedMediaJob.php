@@ -163,7 +163,7 @@ class ProcessEncryptedMediaJob implements ShouldQueue
         $item->update([
             'hls_playlist_path' => $playlistRelative,
             'encryption_key_path' => $keyRelative,
-            'duration' => $this->probeDuration($rawAbsolute),
+            'duration' => $this->probeDuration($rawAbsolute) ?? $item->duration,
             'status' => 'published',
             'processing_error' => null,
         ]);
@@ -173,6 +173,26 @@ class ProcessEncryptedMediaJob implements ShouldQueue
             $disk->delete($rawRelative);
         }
         $item->update(['raw_file_path' => null]);
+    }
+
+    /**
+     * Duration (seconds) of a file on the private disk, or null when ffprobe can't run here.
+     * Used for uploads published directly while media encryption is switched off.
+     */
+    public static function probeStoredDuration(string $relativePath): ?int
+    {
+        if (!self::functionUsable('proc_open') && !self::functionUsable('exec')) {
+            return null;
+        }
+        $absolute = Storage::disk('private')->path($relativePath);
+        if (!is_file($absolute)) {
+            return null;
+        }
+        try {
+            return (new self(0))->probeDuration($absolute);
+        } catch (Throwable $e) {
+            return null;
+        }
     }
 
     private function probeDuration(string $file): ?int

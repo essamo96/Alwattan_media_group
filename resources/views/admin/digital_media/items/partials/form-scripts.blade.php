@@ -35,7 +35,7 @@
             // a library pick replaces any chunked upload done in this form
             $('#raw_file_path').val('');
             $('#upload-status').removeClass('text-danger').addClass('text-success')
-                .text('سيُستخدم الملف المختار من مدير الملفات — يُشفَّر بعد الحفظ');
+                .text('سيُستخدم الملف المختار من مدير الملفات — ' + @json(($encryption_enabled ?? true) ? 'يُشفَّر بعد الحفظ' : 'يُنشر مباشرة بدون تشفير بعد الحفظ'));
         }
         setLibraryLabel(path);
     });
@@ -103,7 +103,7 @@
             $libPath.val('');
             setLibraryLabel('');
             $('#upload-status').removeClass('text-danger').addClass('text-success')
-                .text('تم الرفع بنجاح — سيتم التشفير بعد الحفظ');
+                .text('تم الرفع بنجاح — ' + @json(($encryption_enabled ?? true) ? 'سيتم التشفير بعد الحفظ' : 'سيُنشر مباشرة بدون تشفير بعد الحفظ'));
             toastr.success('تم رفع الملف بنجاح');
         } else {
             $('#upload-status').removeClass('text-success').addClass('text-danger')

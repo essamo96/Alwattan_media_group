@@ -6,10 +6,12 @@ use App\Jobs\ProcessEncryptedMediaJob;
 use App\Models\MediaCategory;
 use App\Models\MediaItem;
 use App\Models\Tag;
+use App\Support\MediaPlayback;
 use App\Support\MediaUpload;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Yajra\DataTables\Facades\DataTables;
@@ -44,7 +46,16 @@ class MediaItemsController extends AdminController
 
         $datatable = DataTables::of($rows);
 
-        $datatable->editColumn('title_ar', fn ($row) => e($row->title_ar ?: 'N/A'));
+        $datatable->editColumn('title_ar', function ($row) {
+            $html = e($row->title_ar ?: 'N/A');
+            if ($row->show_in_hero_slider) {
+                $html .= ' <span class="badge badge-light-primary ms-2" title="يظهر في سلايدر فيديوهات الواجهة الرئيسية (ترتيب ' . (int) $row->hero_sort_order . ')">سلايدر الرئيسية</span>';
+            }
+            if ($row->status === 'published' && $row->hasDirectFile() && empty($row->hls_playlist_path)) {
+                $html .= ' <span class="badge badge-light-warning ms-1" title="نُشر بدون تشفير أثناء تعطيل التشفير من الإعدادات">غير مشفّر</span>';
+            }
+            return $html;
+        });
 
         $datatable->editColumn('category', function ($row) {
             return e(optional($row->category)->name_ar ?: '—');
@@ -73,7 +84,7 @@ class MediaItemsController extends AdminController
             return view('admin.digital_media.items.parts.actions', ['id' => $row->id])->render();
         });
 
-        $datatable->rawColumns(['status', 'sort_handle', 'actions']);
+        $datatable->rawColumns(['title_ar', 'status', 'sort_handle', 'actions']);
         return $datatable->make(true);
     }
 
@@ -81,6 +92,7 @@ class MediaItemsController extends AdminController
     {
         parent::$data['categories'] = (new MediaCategory())->getAllActive();
         parent::$data['tags'] = Tag::orderBy('name_ar')->get();
+        $this->shareFormFlags();
         return view('admin.digital_media.items.add', parent::$data);
     }
 
@@ -103,7 +115,9 @@ class MediaItemsController extends AdminController
 
         $processingError = null;
         if ($item->source_type === 'upload' && !empty($item->raw_file_path)) {
-            $processingError = $this->startProcessing($item);
+            $processingError = MediaPlayback::encryptionEnabled()
+                ? $this->startProcessing($item)
+                : $this->publishDirect($item);
         } elseif ($item->source_type === 'external') {
             $item->update(['status' => 'published']);
         }
@@ -131,6 +145,7 @@ class MediaItemsController extends AdminController
         parent::$data['categories'] = (new MediaCategory())->getAllActive();
         parent::$data['tags'] = Tag::orderBy('name_ar')->get();
         parent::$data['selected_tags'] = $info->tags->pluck('id')->all();
+        $this->shareFormFlags();
         return view('admin.digital_media.items.edit', parent::$data);
     }
 
@@ -168,9 +183,22 @@ class MediaItemsController extends AdminController
         $info->tags()->sync($tagIds);
 
         $processingError = null;
+        $encryption = MediaPlayback::encryptionEnabled();
         if ($shouldProcess) {
-            $info->update(['hls_playlist_path' => null, 'encryption_key_path' => null]);
-            $processingError = $this->startProcessing($info);
+            if ($encryption) {
+                $info->update(['hls_playlist_path' => null, 'encryption_key_path' => null]);
+                $processingError = $this->startProcessing($info);
+            } else {
+                $processingError = $this->publishDirect($info);
+            }
+        } elseif ($info->source_type === 'upload' && $info->hasDirectFile()) {
+            if ($encryption && $request->boolean('encrypt_now')) {
+                // original published unencrypted earlier: encrypt it now that encryption is on
+                $processingError = $this->startProcessing($info);
+            } elseif (!$encryption && $info->status === 'failed') {
+                // encryption failed (e.g. no FFmpeg on the host) and is now off: publish the original
+                $processingError = $this->publishDirect($info);
+            }
         } elseif ($info->source_type === 'external' && $info->status === 'draft') {
             $info->update(['status' => 'published']);
         }
@@ -228,8 +256,24 @@ class MediaItemsController extends AdminController
         $data = $request->only([
             'category_id', 'title_ar', 'title_en', 'description_ar', 'description_en',
             'source_type', 'external_url', 'media_type', 'raw_file_path',
-            'duration', 'price', 'sort_order', 'status',
+            'price', 'sort_order', 'status',
         ]);
+
+        // "mm:ss", "h:mm:ss" or plain seconds; empty keeps the stored/probed value
+        $duration = self::parseDuration($request->input('duration'));
+        if ($duration !== null) {
+            $data['duration'] = $duration;
+        } elseif (trim((string) $request->input('duration', '')) === '' && $request->has('duration') && $existing) {
+            $data['duration'] = null;
+        }
+
+        // homepage video slider (columns may not exist yet on a server deployed by FTP)
+        if (Schema::hasColumn('media_items', 'show_in_hero_slider')) {
+            $data['show_in_hero_slider'] = $request->boolean('show_in_hero_slider');
+            $data['hero_sort_order'] = (int) $request->input('hero_sort_order', $existing->hero_sort_order ?? 0);
+            $data['hero_subtitle_ar'] = trim((string) $request->input('hero_subtitle_ar', '')) ?: null;
+            $data['hero_subtitle_en'] = trim((string) $request->input('hero_subtitle_en', '')) ?: null;
+        }
 
         $data['is_purchasable'] = $request->boolean('is_purchasable');
         $data['sort_order'] = (int) ($data['sort_order'] ?? ($existing->sort_order ?? 0));
@@ -250,6 +294,10 @@ class MediaItemsController extends AdminController
             'price' => 'nullable|numeric|min:0',
             'sort_order' => 'nullable|integer',
             'status' => 'nullable|in:draft,processing,published,failed',
+            'duration' => ['nullable', 'regex:/^\s*(\d+:)?\d{1,3}(:\d{1,2})?\s*$/'],
+            'hero_sort_order' => 'nullable|integer|min:0|max:9999',
+            'hero_subtitle_ar' => 'nullable|string|max:255',
+            'hero_subtitle_en' => 'nullable|string|max:255',
         ];
 
         $libraryPath = trim((string) $request->input('library_media_path', ''));
@@ -259,6 +307,7 @@ class MediaItemsController extends AdminController
 
         $validator = Validator::make($request->all(), $rules, [
             'raw_file_path.required' => 'اختر ملف الفيديو / الصوت: ارفعه من جهازك أو اختره من مدير الملفات.',
+            'duration.regex' => 'صيغة المدة غير صحيحة: اكتبها بالثواني (95) أو بصيغة دقائق:ثواني (12:30) أو ساعات:دقائق:ثواني (1:05:00).',
         ]);
 
         $redirectRoute = $encryptedId
@@ -314,6 +363,60 @@ class MediaItemsController extends AdminController
         $tagIds = array_values(array_filter(array_map('intval', (array) $request->get('tags', []))));
 
         return [$data, $tagIds];
+    }
+
+    /** "1:05:00" / "12:30" / "95" → seconds; null for empty or invalid input. */
+    private static function parseDuration($value): ?int
+    {
+        $value = trim((string) $value);
+        if ($value === '' || !preg_match('/^(\d+:)?\d{1,3}(:\d{1,2})?$/', $value)) {
+            return null;
+        }
+        $seconds = 0;
+        foreach (explode(':', $value) as $part) {
+            $seconds = $seconds * 60 + (int) $part;
+        }
+        return $seconds > 0 ? $seconds : null;
+    }
+
+    private function shareFormFlags(): void
+    {
+        parent::$data['encryption_enabled'] = MediaPlayback::encryptionEnabled();
+        parent::$data['hero_columns'] = Schema::hasColumn('media_items', 'show_in_hero_slider');
+    }
+
+    /**
+     * Media encryption is switched off in the site settings: publish the uploaded
+     * original as-is (played through the signed direct-file route), no FFmpeg needed.
+     * Returns null (no error) so the admin sees the normal success message.
+     */
+    private function publishDirect(MediaItem $item): ?string
+    {
+        $disk = Storage::disk('private');
+        if (empty($item->raw_file_path) || !$disk->exists($item->raw_file_path)) {
+            $problem = 'الملف الأصلي غير موجود على السيرفر، ارفعه مرة أخرى.';
+            $item->update(['status' => 'failed', 'processing_error' => $problem]);
+            return $problem;
+        }
+
+        // an older encrypted rendition would no longer match the new original
+        $hlsDir = 'hls/' . $item->id;
+        if ($disk->exists($hlsDir)) {
+            $disk->deleteDirectory($hlsDir);
+        }
+
+        $data = [
+            'status' => 'published',
+            'processing_error' => null,
+            'hls_playlist_path' => null,
+            'encryption_key_path' => null,
+        ];
+        if (!(int) $item->duration && ($probed = ProcessEncryptedMediaJob::probeStoredDuration($item->raw_file_path))) {
+            $data['duration'] = $probed;
+        }
+        $item->update($data);
+
+        return null;
     }
 
     private function cleanupStorage(MediaItem $item): void

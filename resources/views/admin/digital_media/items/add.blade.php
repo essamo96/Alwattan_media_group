@@ -26,6 +26,7 @@
                 <li class="nav-item"><a class="nav-link" data-bs-toggle="tab" href="#tab_en">English</a></li>
                 <li class="nav-item"><a class="nav-link" data-bs-toggle="tab" href="#tab_source">المصدر والملف</a></li>
                 <li class="nav-item"><a class="nav-link" data-bs-toggle="tab" href="#tab_meta">الإعدادات</a></li>
+                <li class="nav-item"><a class="nav-link" data-bs-toggle="tab" href="#tab_hero">سلايدر الواجهة</a></li>
             </ul>
 
             <div class="tab-content">
@@ -65,7 +66,7 @@
                         <div class="col-md-6">
                             <div class="form-check form-check-custom form-check-solid mb-3">
                                 <input class="form-check-input" type="radio" name="source_type" value="upload" id="src_upload" {{ old('source_type', 'upload') === 'upload' ? 'checked' : '' }}>
-                                <label class="form-check-label" for="src_upload">رفع ملف (تشفير HLS محلي)</label>
+                                <label class="form-check-label" for="src_upload">رفع ملف ({{ ($encryption_enabled ?? true) ? 'تشفير HLS محلي' : 'بدون تشفير — تشغيل مباشر' }})</label>
                             </div>
                             <div class="form-check form-check-custom form-check-solid">
                                 <input class="form-check-input" type="radio" name="source_type" value="external" id="src_external" {{ old('source_type') === 'external' ? 'checked' : '' }}>
@@ -82,6 +83,9 @@
                     </div>
 
                     <div id="source_upload">
+                        @if(!($encryption_enabled ?? true))
+                        <div class="alert alert-light-info mb-5 fs-7">تشفير الوسائط معطّل من إعدادات الموقع: الملف يُنشر مباشرة بعد الحفظ ويُشغَّل بدون تشفير.</div>
+                        @endif
                         <div class="row mb-5">
                             <label class="col-md-3 col-form-label">رفع فيديو / صوت</label>
                             <div class="col-md-6">
@@ -161,6 +165,13 @@
                         </div>
                     </div>
                     <div class="row mb-5">
+                        <label class="col-md-3 col-form-label" for="duration">المدة</label>
+                        <div class="col-md-3">
+                            <input type="text" name="duration" id="duration" class="form-control" dir="ltr" inputmode="numeric" value="{{ old('duration') }}" placeholder="12:30">
+                            <div class="form-text">تظهر على بطاقات الحلقات. اختيارية للملفات المرفوعة (تُحسب تلقائياً عند توفر FFmpeg)، وتُكتب يدوياً للروابط الخارجية.</div>
+                        </div>
+                    </div>
+                    <div class="row mb-5">
                         <label class="col-md-3 col-form-label">الترتيب</label>
                         <div class="col-md-6">
                             <input type="number" name="sort_order" class="form-control" value="{{ old('sort_order', 0) }}">
@@ -176,6 +187,8 @@
                         </div>
                     </div>
                 </div>
+
+                @include('admin.digital_media.items.partials.hero-fields')
             </div>
 
             <div class="d-flex justify-content-end mt-5">

@@ -16,8 +16,9 @@ use App\Models\Tag;
 use App\Services\MediaActivityService;
 use App\Services\MemberNotifier;
 use App\Services\Realtime;
+use App\Support\MediaPlayback;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 class DigitalMediaController extends Controller
@@ -101,14 +102,8 @@ class DigitalMediaController extends Controller
             $saved = MediaSave::where('member_id', $member->id)->where('media_item_id', $item->id)->exists();
         }
 
-        $stream = null;
-        if ($item->source_type === 'upload' && $item->hls_playlist_path) {
-            $ttl = now()->addSeconds((int) config('digital_media.stream_url_ttl', 300));
-            $stream = [
-                'playlist' => URL::temporarySignedRoute('stream.media.playlist', $ttl, ['id' => $item->id]),
-                'expires_at' => $ttl->toIso8601String(),
-            ];
-        }
+        // HLS (encrypted) or the original file, depending on the "media encryption" site setting
+        $stream = MediaPlayback::stream($item);
 
         return response()->json([
             'id' => $item->id,
@@ -145,6 +140,81 @@ class DigitalMediaController extends Controller
             'register_url' => route('portal.register'),
             'csrf' => csrf_token(),
         ]);
+    }
+
+    /**
+     * Lightweight playable source for the homepage video slider: no comments, no
+     * member state. Views are counted only when the visitor pressed play (?count=1),
+     * never for a muted autoplay preview.
+     */
+    public function source(Request $request, $id)
+    {
+        $item = MediaItem::where('status', 'published')->findOrFail($id);
+
+        if ($request->boolean('count')) {
+            $item->increment('views_count');
+        }
+
+        $payload = [
+            'id' => $item->id,
+            'kind' => 'none',
+            'url' => null,
+            'mime' => null,
+            'provider' => null,
+        ];
+
+        if ($stream = MediaPlayback::stream($item)) {
+            $payload['kind'] = $stream['type'];
+            $payload['url'] = $stream['type'] === 'hls' ? $stream['playlist'] : $stream['file'];
+            $payload['mime'] = $stream['mime'] ?? 'application/vnd.apple.mpegurl';
+        } elseif ($item->source_type === 'external' && $item->external_url) {
+            $provider = MediaPlayback::provider($item->external_url);
+            $payload['provider'] = $provider;
+            if (in_array($provider, ['youtube', 'vimeo'], true)) {
+                $payload['kind'] = 'embed';
+                $payload['url'] = MediaPlayback::embedUrl($item->external_url);
+            } elseif ($provider === 'hls') {
+                $payload['kind'] = 'hls';
+                $payload['url'] = $item->external_url;
+            } elseif (preg_match('~\.(mp4|webm|m4v|mov)(\?|$)~i', $item->external_url)) {
+                $payload['kind'] = 'file';
+                $payload['url'] = $item->external_url;
+                $payload['mime'] = MediaPlayback::mimeFor(parse_url($item->external_url, PHP_URL_PATH) ?: '', 'video');
+            }
+        }
+
+        return response()->json($payload)->header('Cache-Control', 'no-store, private');
+    }
+
+    /** Videos picked for the homepage slider shown before the hero slider. */
+    public static function heroSlides(int $limit = 8)
+    {
+        if (!Schema::hasColumn('media_items', 'show_in_hero_slider')) {
+            return collect();
+        }
+
+        return MediaItem::with('category')
+            ->forHeroSlider()
+            ->limit($limit)
+            ->get();
+    }
+
+    /**
+     * Episodes for the homepage podcast section ("أصوات من غزة"): the category chosen
+     * in the site settings, or every active podcast-type category.
+     */
+    public static function podcastEpisodes(?int $categoryId, int $limit = 6)
+    {
+        return MediaItem::with('category')
+            ->published()
+            ->whereHas('category', function ($q) use ($categoryId) {
+                $q->where('is_active', true);
+                $categoryId ? $q->where('id', $categoryId) : $q->where('type', 'podcast');
+            })
+            ->orderBy('sort_order')
+            ->orderByDesc('id')
+            ->limit($limit)
+            ->get();
     }
 
     public function comments(Request $request, $id)
@@ -443,21 +513,6 @@ class DigitalMediaController extends Controller
 
     private function toEmbedUrl(?string $url): ?string
     {
-        if (!$url) {
-            return null;
-        }
-        // YouTube
-        if (preg_match('~(?:youtube\.com/watch\?v=|youtu\.be/|youtube\.com/embed/)([A-Za-z0-9_-]{6,})~', $url, $m)) {
-            return 'https://www.youtube.com/embed/' . $m[1] . '?rel=0';
-        }
-        // Vimeo
-        if (preg_match('~vimeo\.com/(?:video/)?(\d+)~', $url, $m)) {
-            return 'https://player.vimeo.com/video/' . $m[1];
-        }
-        // SoundCloud oEmbed-ish player
-        if (stripos($url, 'soundcloud.com') !== false) {
-            return 'https://w.soundcloud.com/player/?url=' . urlencode($url) . '&color=%21213478&auto_play=false';
-        }
-        return $url;
+        return MediaPlayback::embedUrl($url);
     }
 }

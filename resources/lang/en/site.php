@@ -117,4 +117,18 @@ return [
     'loading' => 'Loading…',
     'purchasable' => 'Available for purchase',
     //-------------------------------------//
+    // homepage video slider + podcast section
+    'hero_videos_label' => 'Featured digital media videos',
+    'play_video' => 'Play video',
+    'pause_video' => 'Pause',
+    'view_more' => 'View more',
+    'unmute' => 'Unmute',
+    'mute' => 'Mute',
+    'previous_slide' => 'Previous slide',
+    'next_slide' => 'Next slide',
+    'slide_of' => 'Slide :current of :total',
+    'all_episodes' => 'All episodes',
+    'listen_now' => 'Listen now',
+    'episode_duration' => 'Episode length',
+    'podcast_intro_default' => 'Real stories in the voices of the people who lived them.',
 ];

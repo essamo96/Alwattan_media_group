@@ -66,6 +66,34 @@ class HomepageController extends Controller {
             parent::$data['digital_media_featured'] = [];
         }
 
+        // سلايدر فيديوهات المحتوى الرقمي (قبل السلايدر الحالي) + قسم البودكاست.
+        // بدون كاش دائم: تعديلات لوحة التحكم تظهر فوراً، والاستعلامات صغيرة ومفهرسة.
+        $settings = parent::$data['mysettings'];
+        parent::$data['hero_videos'] = collect();
+        parent::$data['hero_video_mode'] = $settings->heroVideoMode();
+        parent::$data['podcast_section'] = null;
+        try {
+            if (Schema::hasTable('media_items')) {
+                parent::$data['hero_videos'] = DigitalMediaController::heroSlides();
+
+                if ($settings->podcastSectionEnabled()) {
+                    $episodes = DigitalMediaController::podcastEpisodes(
+                        $settings->podcast_section_category_id ? (int) $settings->podcast_section_category_id : null,
+                        $settings->podcastSectionLimit()
+                    );
+                    if ($episodes->isNotEmpty()) {
+                        parent::$data['podcast_section'] = [
+                            'title' => $settings->podcastSectionTitle($locale),
+                            'description' => $settings->podcastSectionDescription($locale),
+                            'episodes' => $episodes,
+                        ];
+                    }
+                }
+            }
+        } catch (\Throwable $e) {
+            report($e);
+        }
+
         return view('frontend.home.view', parent::$data);
     }
 

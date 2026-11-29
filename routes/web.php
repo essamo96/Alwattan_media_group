@@ -29,6 +29,7 @@ Route::group(
         // Digital Media — public website
         Route::get('digital-media', ['as' => 'digital_media.public', 'uses' => 'Frontend\DigitalMediaController@index']);
         Route::get('digital-media/{id}', ['as' => 'digital_media.show', 'uses' => 'Frontend\DigitalMediaController@show'])->where('id', '[0-9]+');
+        Route::get('digital-media/{id}/source', ['as' => 'digital_media.source', 'uses' => 'Frontend\DigitalMediaController@source'])->where('id', '[0-9]+');
         Route::post('digital-media/{id}/comment', ['as' => 'digital_media.comment', 'uses' => 'Frontend\DigitalMediaController@comments'])->where('id', '[0-9]+');
         Route::post('digital-media/comments/{id}/like', ['as' => 'digital_media.comment.like', 'uses' => 'Frontend\DigitalMediaController@likeComment'])->where('id', '[0-9]+');
         Route::post('digital-media/{id}/favorite', ['as' => 'digital_media.favorite', 'uses' => 'Frontend\DigitalMediaController@toggleFavorite'])->where('id', '[0-9]+');
@@ -81,6 +82,9 @@ Route::group(['middleware' => ['web']], function () {
     Route::get('stream/media/{id}/key', ['as' => 'stream.media.key', 'middleware' => ['protect.media.stream'], 'uses' => 'StreamMediaController@key']);
     Route::get('stream/media/{id}/segment/{segment}', ['as' => 'stream.media.segment', 'middleware' => ['protect.media.stream'], 'uses' => 'StreamMediaController@segment'])
         ->where('segment', 'seg_\d+\.ts');
+    // direct (unencrypted) playback when media encryption is switched off in the site settings
+    Route::get('stream/media/{id}/file', ['as' => 'stream.media.file', 'middleware' => ['protect.media.stream'], 'uses' => 'StreamMediaController@file'])
+        ->where('id', '[0-9]+');
 });
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////
