@@ -29,7 +29,13 @@ class ProcessEncryptedMediaJob implements ShouldQueue
     public int $tries = 1;
     public int $timeout = 3600;
 
-    public function __construct(public int $mediaItemId)
+    /**
+     * @param bool $encrypt        AES-128 (encryption on) or plain chunks (encryption off: the original
+     *                             keeps playing meanwhile and stays as a fallback).
+     * @param bool $keepPublished  rebuilding a video that already plays (re-chunking, "encrypt now"):
+     *                             it stays online during the work and a failure never takes it offline.
+     */
+    public function __construct(public int $mediaItemId, public bool $encrypt = true, public bool $keepPublished = false)
     {
     }
 
@@ -40,20 +46,24 @@ class ProcessEncryptedMediaJob implements ShouldQueue
             return;
         }
 
-        $item->update(['status' => 'processing', 'processing_error' => null]);
+        $softFail = !$this->encrypt || $this->keepPublished;
+        $item->update($softFail
+            ? ['processing_error' => null]
+            : ['status' => 'processing', 'processing_error' => null]);
 
         try {
-            $this->encrypt($item);
+            $this->build($item);
         } catch (Throwable $e) {
             Log::error('ProcessEncryptedMediaJob failed', [
                 'id' => $item->id,
+                'encrypt' => $this->encrypt,
                 'error' => $e->getMessage(),
             ]);
             // The raw upload is kept, so the item can be re-processed once the server supports it.
-            $item->update([
-                'status' => 'failed',
-                'processing_error' => mb_substr($e->getMessage(), 0, 2000),
-            ]);
+            $message = mb_substr($e->getMessage(), 0, 2000);
+            $item->update($softFail
+                ? ['processing_error' => 'تعذّر تقسيم الفيديو لمقاطع، وما زال يعمل بالنسخة الحالية: ' . $message]
+                : ['status' => 'failed', 'processing_error' => $message]);
         }
     }
 
@@ -77,7 +87,13 @@ class ProcessEncryptedMediaJob implements ShouldQueue
         return null;
     }
 
-    private function encrypt(MediaItem $item): void
+    /**
+     * Fast-start HLS: keyframes every 2s so every cut lands exactly on the planned chunk length
+     * (4s by default — small first download), and (for video) several qualities with a master playlist so the player starts light
+     * (360p) and moves up when the connection allows. Output goes to a fresh versioned folder;
+     * the item switches to it only when everything succeeded, then older outputs are removed.
+     */
+    private function build(MediaItem $item): void
     {
         if ($problem = self::environmentProblem()) {
             throw new \RuntimeException($problem);
@@ -86,78 +102,107 @@ class ProcessEncryptedMediaJob implements ShouldQueue
         $disk = Storage::disk('private');
         $rawRelative = $item->raw_file_path;
         $rawAbsolute = $disk->path($rawRelative);
-
         if (!is_file($rawAbsolute)) {
             throw new \RuntimeException('الملف الأصلي غير موجود على السيرفر: ' . $rawRelative);
         }
 
-        $hlsDirRelative = 'hls/' . $item->id;
-        $hlsDirAbsolute = $disk->path($hlsDirRelative);
-        if (!File::isDirectory($hlsDirAbsolute)) {
-            File::makeDirectory($hlsDirAbsolute, 0750, true);
-        }
+        $baseRelative = 'hls/' . $item->id;
+        $buildRelative = $baseRelative . '/r' . date('YmdHis') . bin2hex(random_bytes(2));
+        $buildAbsolute = $disk->path($buildRelative);
+        File::makeDirectory($buildAbsolute, 0750, true, true);
+        $keyInfoAbsolute = $buildAbsolute . '/enc.keyinfo';
 
-        $keyRelative = $hlsDirRelative . '/enc.key';
-        $keyAbsolute = $disk->path($keyRelative);
-        $keyInfoAbsolute = $disk->path($hlsDirRelative . '/enc.keyinfo');
-        $playlistRelative = $hlsDirRelative . '/index.m3u8';
-        $playlistAbsolute = $this->ffmpegPath($disk->path($playlistRelative));
-        // Forward slashes avoid Windows cmd.exe eating "%05d" via %VAR% expansion
-        $segmentPattern = $this->ffmpegPath($hlsDirAbsolute) . '/seg_%05d.ts';
-        $rawFfmpeg = $this->ffmpegPath($rawAbsolute);
-        $keyAbsoluteFfmpeg = $this->ffmpegPath($keyAbsolute);
-        $keyInfoAbsoluteFfmpeg = $this->ffmpegPath($keyInfoAbsolute);
+        try {
+            $ffmpeg = self::resolveBinary((string) config('digital_media.ffmpeg_bin', 'ffmpeg'), 'ffmpeg');
+            $streams = $this->probeStreams($rawAbsolute);
+            $out = $this->ffmpegPath($buildAbsolute);
 
-        // Unique random 16-byte AES-128 key per media item
-        File::put($keyAbsolute, random_bytes(16));
-        @chmod($keyAbsolute, 0640);
-
-        // FFmpeg hls_key_info_file format:
-        // line1: URI written into the playlist (served via Laravel)
-        // line2: absolute path to the key file on disk
-        // line3: optional IV (hex)
-        $keyUri = url('/stream/media/' . $item->id . '/key');
-        $iv = bin2hex(random_bytes(16));
-        File::put($keyInfoAbsolute, $keyUri . "\n" . $keyAbsoluteFfmpeg . "\n" . $iv . "\n");
-
-        $ffmpeg = self::resolveBinary((string) config('digital_media.ffmpeg_bin', 'ffmpeg'), 'ffmpeg');
-        $segmentSeconds = (int) config('digital_media.hls_segment_seconds', 8);
-
-        $codecArgs = $item->media_type === 'audio'
-            ? ['-c:a', 'aac', '-b:a', '128k', '-vn']
-            : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-c:a', 'aac', '-b:a', '128k', '-pix_fmt', 'yuv420p'];
-
-        $command = array_merge(
-            [$ffmpeg, '-y', '-i', $rawFfmpeg],
-            $codecArgs,
-            [
-                '-hls_time', (string) $segmentSeconds,
+            $hlsArgs = [
+                '-hls_time', (string) max(2, (int) config('digital_media.hls_segment_seconds', 4)),
                 '-hls_playlist_type', 'vod',
                 '-hls_flags', 'independent_segments',
-                '-hls_key_info_file', $keyInfoAbsoluteFfmpeg,
-                '-hls_segment_filename', $segmentPattern,
-                $playlistAbsolute,
-            ]
-        );
+            ];
 
-        [$exitCode, $output] = $this->runProcess($command);
+            $keyRelative = null;
+            if ($this->encrypt) {
+                // Unique random 16-byte AES-128 key per build. keyinfo: playlist URI / key path / IV
+                $keyRelative = $buildRelative . '/enc.key';
+                File::put($disk->path($keyRelative), random_bytes(16));
+                @chmod($disk->path($keyRelative), 0640);
+                File::put($keyInfoAbsolute, 'key' . "\n" . $this->ffmpegPath($disk->path($keyRelative)) . "\n" . bin2hex(random_bytes(16)) . "\n");
+                array_push($hlsArgs, '-hls_key_info_file', $this->ffmpegPath($keyInfoAbsolute));
+            }
 
-        if ($exitCode !== 0 || !is_file($disk->path($playlistRelative))) {
-            throw new \RuntimeException('فشل FFmpeg في تشفير الملف: ' . mb_substr($output, -1500));
-        }
+            if ($item->media_type === 'audio' || !$streams['video']) {
+                // audio: one light rendition is enough
+                $playlistRelative = $buildRelative . '/index.m3u8';
+                $mediaPlaylists = [$playlistRelative];
+                $command = array_merge(
+                    [$ffmpeg, '-y', '-i', $this->ffmpegPath($rawAbsolute), '-map', '0:a:0', '-vn', '-c:a', 'aac', '-b:a', '128k'],
+                    $hlsArgs,
+                    ['-hls_segment_filename', $out . '/seg_%05d.ts', $out . '/index.m3u8']
+                );
+            } else {
+                $renditions = self::renditionsFor($streams['width'], $streams['height']);
+                $n = count($renditions);
+                $filter = '[0:v]split=' . $n . implode('', array_map(fn ($i) => '[s' . $i . ']', range(0, $n - 1)));
+                $maps = [];
+                $rates = [];
+                $streamMap = [];
+                foreach ($renditions as $i => $r) {
+                    $filter .= ';[s' . $i . ']scale=' . $r['scale'] . '[v' . $i . ']';
+                    array_push($maps, '-map', '[v' . $i . ']');
+                    if ($streams['audio']) {
+                        array_push($maps, '-map', '0:a:0');
+                    }
+                    array_push($rates, '-maxrate:v:' . $i, $r['maxrate'] . 'k', '-bufsize:v:' . $i, ($r['maxrate'] * 2) . 'k');
+                    $streamMap[] = 'v:' . $i . ($streams['audio'] ? ',a:' . $i : '');
+                }
 
-        // Rewrite playlist key URI to a relative placeholder resolved by StreamMediaController
-        $playlist = File::get($disk->path($playlistRelative));
-        $playlist = preg_replace(
-            '/#EXT-X-KEY:METHOD=AES-128,URI="[^"]*"/',
-            '#EXT-X-KEY:METHOD=AES-128,URI="key"',
-            $playlist
-        );
-        File::put($disk->path($playlistRelative), $playlist);
+                $playlistRelative = $buildRelative . '/master.m3u8';
+                $mediaPlaylists = array_map(fn ($i) => $buildRelative . '/v' . $i . '/index.m3u8', range(0, $n - 1));
+                $command = array_merge(
+                    [$ffmpeg, '-y', '-i', $this->ffmpegPath($rawAbsolute), '-filter_complex', $filter],
+                    $maps,
+                    [
+                        '-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'main', '-pix_fmt', 'yuv420p', '-crf', '23',
+                        // a keyframe every 2s and none elsewhere: chunks are cut exactly where planned
+                        '-sc_threshold', '0', '-force_key_frames', 'expr:gte(t,n_forced*2)',
+                    ],
+                    $rates,
+                    $streams['audio'] ? ['-c:a', 'aac', '-b:a', '96k', '-ac', '2'] : [],
+                    $hlsArgs,
+                    [
+                        '-var_stream_map', implode(' ', $streamMap),
+                        '-master_pl_name', 'master.m3u8',
+                        '-hls_segment_filename', $out . '/v%v/seg_%05d.ts',
+                        $out . '/v%v/index.m3u8',
+                    ]
+                );
+            }
 
-        // Remove keyinfo (contains absolute paths); keep enc.key private
-        if (is_file($keyInfoAbsolute)) {
-            File::delete($keyInfoAbsolute);
+            [$exitCode, $output] = $this->runProcess($command);
+
+            if ($exitCode !== 0 || !is_file($disk->path($playlistRelative))) {
+                throw new \RuntimeException('فشل FFmpeg في تجهيز الفيديو: ' . mb_substr($output, -1500));
+            }
+
+            // the key URI is resolved per request by StreamMediaController (signed, short-lived)
+            foreach ($mediaPlaylists as $media) {
+                if (!$disk->exists($media)) {
+                    throw new \RuntimeException('قائمة المقاطع غير موجودة بعد المعالجة: ' . $media);
+                }
+                $content = preg_replace('/#EXT-X-KEY:METHOD=AES-128,URI="[^"]*"/', '#EXT-X-KEY:METHOD=AES-128,URI="key"', $disk->get($media));
+                $disk->put($media, $content);
+            }
+        } catch (Throwable $e) {
+            // nothing half-built is left behind; the previous version (if any) is untouched
+            File::deleteDirectory($buildAbsolute);
+            throw $e;
+        } finally {
+            if (is_file($keyInfoAbsolute)) {
+                File::delete($keyInfoAbsolute); // contains absolute paths
+            }
         }
 
         $item->update([
@@ -168,11 +213,162 @@ class ProcessEncryptedMediaJob implements ShouldQueue
             'processing_error' => null,
         ]);
 
-        // Delete raw original after successful encryption
-        if ($disk->exists($rawRelative)) {
-            $disk->delete($rawRelative);
+        // older outputs of this item (previous builds / legacy single playlist) are no longer used
+        foreach (File::files($disk->path($baseRelative)) as $file) {
+            File::delete($file->getPathname());
         }
-        $item->update(['raw_file_path' => null]);
+        foreach (File::directories($disk->path($baseRelative)) as $dir) {
+            if (str_replace('\\', '/', $dir) !== str_replace('\\', '/', $buildAbsolute)) {
+                File::deleteDirectory($dir);
+            }
+        }
+
+        if ($this->encrypt) {
+            // the encrypted chunks replace the original
+            if ($disk->exists($rawRelative)) {
+                $disk->delete($rawRelative);
+            }
+            $item->update(['raw_file_path' => null]);
+        }
+    }
+
+    /**
+     * Qualities to produce, by the video's short side (works for landscape and portrait), never
+     * upscaling. Configured in config/digital_media.php → hls_renditions (short side => max kbps).
+     *
+     * @return list<array{scale:string, maxrate:int}>
+     */
+    public static function renditionsFor(?int $width, ?int $height): array
+    {
+        $width = (int) $width;
+        $height = (int) $height;
+        $portrait = $height > $width;
+        $short = min($width ?: $height, $height ?: $width);
+
+        $configured = (array) config('digital_media.hls_renditions', [360 => 900, 720 => 2800]);
+        ksort($configured);
+
+        $out = [];
+        $next = null;
+        foreach ($configured as $side => $maxrate) {
+            if ($short && $side > $short) {
+                $next = $next ?? ['side' => (int) $side, 'maxrate' => (int) $maxrate];
+                continue;
+            }
+            $out[] = ['side' => (int) $side, 'maxrate' => (int) $maxrate];
+        }
+
+        // A source between two qualities (e.g. 576p) also gets a quality at its own size, so it
+        // never loses resolution; bitrate scaled by area from the next quality up.
+        $top = $out ? end($out)['side'] : 0;
+        if ($short && $next && $short - $top > 16) {
+            $side = $short - ($short % 2);
+            $maxrate = (int) round($next['maxrate'] * ($side / $next['side']) ** 2);
+            $out[] = ['side' => $side, 'maxrate' => max($maxrate, $out ? end($out)['maxrate'] : 0)];
+        }
+        if (!$out) {
+            // size unknown (no ffprobe): the configured qualities as they are
+            foreach ($configured as $side => $maxrate) {
+                $out[] = ['side' => (int) $side, 'maxrate' => (int) $maxrate];
+            }
+        }
+
+        return array_map(fn ($r) => [
+            'scale' => $portrait ? $r['side'] . ':-2' : '-2:' . $r['side'],
+            'maxrate' => $r['maxrate'],
+        ], $out);
+    }
+
+    /** @return array{video:bool, audio:bool, width:?int, height:?int} */
+    private function probeStreams(string $file): array
+    {
+        $info = ['video' => false, 'audio' => false, 'width' => null, 'height' => null];
+        try {
+            $ffprobe = self::resolveBinary((string) config('digital_media.ffprobe_bin', 'ffprobe'), 'ffprobe');
+            [$exitCode, $out] = $this->runProcess([
+                $ffprobe, '-v', 'error', '-show_entries', 'stream=codec_type,width,height', '-of', 'json', $this->ffmpegPath($file),
+            ]);
+        } catch (Throwable $e) {
+            // without ffprobe: assume a normal video with sound
+            return ['video' => true, 'audio' => true, 'width' => null, 'height' => null];
+        }
+        $json = json_decode(substr($out, (int) strpos($out, '{')), true);
+        foreach (($json['streams'] ?? []) as $st) {
+            if (($st['codec_type'] ?? '') === 'video' && !$info['video']) {
+                $info['video'] = true;
+                $info['width'] = isset($st['width']) ? (int) $st['width'] : null;
+                $info['height'] = isset($st['height']) ? (int) $st['height'] : null;
+            }
+            if (($st['codec_type'] ?? '') === 'audio') {
+                $info['audio'] = true;
+            }
+        }
+        if ($exitCode !== 0 || (!$info['video'] && !$info['audio'])) {
+            return ['video' => true, 'audio' => true, 'width' => null, 'height' => null];
+        }
+        return $info;
+    }
+
+    /**
+     * Rebuild an original file from an item's current HLS output (its best quality), for items
+     * whose upload was deleted after encryption. Lossless: chunks are decrypted and joined
+     * (-c copy), nothing is re-encoded. Returns the new file's path on the private disk.
+     */
+    public static function rebuildSourceFromHls(MediaItem $item): string
+    {
+        $disk = Storage::disk('private');
+        $entry = (string) $item->hls_playlist_path;
+        if ($entry === '' || !$disk->exists($entry)) {
+            throw new \RuntimeException('لا توجد مقاطع HLS لهذا الوسيط: #' . $item->id);
+        }
+
+        $media = $entry;
+        $content = $disk->get($entry);
+        if (str_contains($content, '#EXT-X-STREAM-INF')) {
+            // master playlist: take the highest quality
+            preg_match_all('/#EXT-X-STREAM-INF:[^\n]*BANDWIDTH=(\d+)[^\n]*\r?\n(\S+)/', $content, $m, PREG_SET_ORDER);
+            usort($m, fn ($a, $b) => (int) $b[1] <=> (int) $a[1]);
+            if (!$m) {
+                throw new \RuntimeException('قائمة التشغيل الرئيسية لا تحتوي جودات: ' . $entry);
+            }
+            $media = dirname($entry) . '/' . $m[0][2];
+        }
+
+        $job = new self(0);
+        $mediaDir = dirname($media);
+        $text = $disk->get($media);
+        $keyRelative = $item->encryption_key_path ?: dirname($entry) . '/enc.key';
+        // local copy of the playlist pointing at the key and chunks on disk
+        $text = preg_replace(
+            '/(#EXT-X-KEY:[^\n]*URI=")[^"]*(")/',
+            '${1}file:' . $job->ffmpegPath($disk->path($keyRelative)) . '${2}',
+            $text
+        );
+        $text = preg_replace_callback('/^(?!#)(\S+)$/m', fn ($s) => 'file:' . $job->ffmpegPath($disk->path($mediaDir . '/' . $s[1])), $text);
+
+        $stamp = date('YmdHis');
+        $tmpRelative = 'raw_media/rebuild_' . $item->id . '_' . $stamp . '.m3u8';
+        $outRelative = 'raw_media/rebuild_' . $item->id . '_' . $stamp . ($item->media_type === 'audio' ? '.m4a' : '.mp4');
+        $disk->put($tmpRelative, $text);
+
+        try {
+            $ffmpeg = self::resolveBinary((string) config('digital_media.ffmpeg_bin', 'ffmpeg'), 'ffmpeg');
+            [$exitCode, $output] = $job->runProcess([
+                $ffmpeg, '-y', '-allowed_extensions', 'ALL', '-protocol_whitelist', 'file,crypto,data',
+                '-i', $job->ffmpegPath($disk->path($tmpRelative)),
+                '-c', 'copy', '-bsf:a', 'aac_adtstoasc', '-movflags', '+faststart',
+                $job->ffmpegPath($disk->path($outRelative)),
+            ]);
+        } finally {
+            $disk->delete($tmpRelative);
+        }
+
+        if ($exitCode !== 0 || !$disk->exists($outRelative) || $disk->size($outRelative) < 1024) {
+            $disk->delete($outRelative);
+            throw new \RuntimeException('تعذّر استخراج الفيديو من المقاطع الحالية: ' . mb_substr($output, -800));
+        }
+
+        return $outRelative;
     }
 
     /**

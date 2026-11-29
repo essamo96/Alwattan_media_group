@@ -82,6 +82,9 @@ Route::group(['middleware' => ['web']], function () {
     Route::get('stream/media/{id}/key', ['as' => 'stream.media.key', 'middleware' => ['protect.media.stream'], 'uses' => 'StreamMediaController@key']);
     Route::get('stream/media/{id}/segment/{segment}', ['as' => 'stream.media.segment', 'middleware' => ['protect.media.stream'], 'uses' => 'StreamMediaController@segment'])
         ->where('segment', 'seg_\d+\.ts');
+    // a quality playlist or a chunk inside the item's HLS folder (adaptive, fast-start chunks)
+    Route::get('stream/media/{id}/a/{path}', ['as' => 'stream.media.asset', 'middleware' => ['protect.media.stream'], 'uses' => 'StreamMediaController@asset'])
+        ->where(['id' => '[0-9]+', 'path' => '(v[0-9]{1,2}/)?(index\.m3u8|seg_[0-9]{5}\.ts)']);
     // direct (unencrypted) playback when media encryption is switched off in the site settings
     Route::get('stream/media/{id}/file', ['as' => 'stream.media.file', 'middleware' => ['protect.media.stream'], 'uses' => 'StreamMediaController@file'])
         ->where('id', '[0-9]+');

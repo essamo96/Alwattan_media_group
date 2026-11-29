@@ -28,7 +28,10 @@ window.DigitalMediaConfig = {
         share: @json(__('site.share')),
         copyLink: @json(__('site.copy_link')),
         email: @json(__('site.share_email')),
-        audio: @json(__('site.audio_label'))
+        audio: @json(__('site.audio_label')),
+        externalOpen: @json(__('site.external_open')),
+        externalUnembeddable: @json(__('site.external_unembeddable')),
+        externalSource: @json(__('site.external_source'))
     }
 };
 </script>

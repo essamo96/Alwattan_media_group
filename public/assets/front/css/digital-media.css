@@ -1339,3 +1339,82 @@ a.dm-share__btn:focus-visible { outline: 2px solid var(--dm-accent); outline-off
 .de_light .dm-toast a:hover { color: #7cc4ff; }
 
 .d-none { display: none !important; }
+
+/* ==========================================================================
+   External links played inside the modal frame (YouTube, Facebook videos / reels,
+   Instagram, TikTok, X…). Vertical clips get a vertical frame over a blurred cover.
+   ========================================================================== */
+.dm-modal__stage--embed { overflow: hidden; }
+.dm-modal__stage--portrait {
+  aspect-ratio: auto;
+  height: min(78vh, 760px);
+  min-height: 420px;
+}
+.dm-embed__ambient {
+  position: absolute;
+  inset: -48px;
+  z-index: 0;
+  background-position: center;
+  background-size: cover;
+  filter: blur(36px) brightness(.5) saturate(1.25);
+  transform: scale(1.08);
+}
+.dm-embed {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+.dm-modal__stage .dm-embed iframe {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #000;
+  opacity: 0;
+  transition: opacity .35s ease;
+}
+.dm-modal__stage .dm-embed.is-loaded iframe { opacity: 1; }
+.dm-modal__stage .dm-embed--portrait { padding: 14px 0; }
+.dm-modal__stage .dm-embed--portrait iframe {
+  width: auto;
+  max-width: calc(100% - 24px);
+  aspect-ratio: 9 / 16;
+  border-radius: 16px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, .45);
+}
+/* Instagram's player adds its own header/caption: give it a little more height than 9:16 */
+.dm-modal__stage .dm-embed--portrait.dm-embed--instagram iframe { aspect-ratio: 9 / 17.5; background: #fff; }
+.dm-modal__stage .dm-embed--portrait.dm-embed--twitter iframe { aspect-ratio: 10 / 16; background: #15202b; }
+.dm-embed__spinner {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 1;
+  margin: -18px 0 0 -18px;
+}
+.dm-embed.is-loaded .dm-embed__spinner { display: none; }
+.dm-embed__link {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 420px;
+  padding: 24px;
+  color: #fff;
+  text-align: center;
+}
+.dm-embed__link p { margin: 0; font-weight: 600; }
+.dm-embed__link small { opacity: .75; direction: ltr; }
+@media (max-width: 575px) {
+  .dm-modal__stage--portrait { height: min(70vh, 640px); min-height: 360px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dm-modal__stage .dm-embed iframe { transition: none; }
+}

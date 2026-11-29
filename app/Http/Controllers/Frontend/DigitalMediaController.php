@@ -117,6 +117,8 @@ class DigitalMediaController extends Controller
             'source_type' => $item->source_type,
             'external_url' => $item->external_url,
             'embed_url' => $this->toEmbedUrl($item->external_url),
+            // how the external link plays inside the modal frame (see MediaPlayback::external)
+            'external' => $item->source_type === 'external' ? MediaPlayback::external($item->external_url) : null,
             'thumbnail' => $this->thumbnailUrl($item->thumbnail),
             'duration' => $item->duration,
             'views_count' => $item->views_count,
@@ -161,6 +163,8 @@ class DigitalMediaController extends Controller
             'url' => null,
             'mime' => null,
             'provider' => null,
+            'orientation' => 'landscape',
+            'controllable' => true,
         ];
 
         if ($stream = MediaPlayback::stream($item)) {
@@ -168,19 +172,17 @@ class DigitalMediaController extends Controller
             $payload['url'] = $stream['type'] === 'hls' ? $stream['playlist'] : $stream['file'];
             $payload['mime'] = $stream['mime'] ?? 'application/vnd.apple.mpegurl';
         } elseif ($item->source_type === 'external' && $item->external_url) {
-            $provider = MediaPlayback::provider($item->external_url);
-            $payload['provider'] = $provider;
-            if (in_array($provider, ['youtube', 'vimeo'], true)) {
-                $payload['kind'] = 'embed';
-                $payload['url'] = MediaPlayback::embedUrl($item->external_url);
-            } elseif ($provider === 'hls') {
-                $payload['kind'] = 'hls';
-                $payload['url'] = $item->external_url;
-            } elseif (preg_match('~\.(mp4|webm|m4v|mov)(\?|$)~i', $item->external_url)) {
-                $payload['kind'] = 'file';
-                $payload['url'] = $item->external_url;
-                $payload['mime'] = MediaPlayback::mimeFor(parse_url($item->external_url, PHP_URL_PATH) ?: '', 'video');
+            // any supported platform (YouTube, Vimeo, Facebook reels/videos, Instagram, TikTok…)
+            // plays inside the slide's own frame; vertical clips get a vertical frame
+            $ext = MediaPlayback::external($item->external_url);
+            if ($ext['kind'] !== 'link' && $ext['kind'] !== 'none') {
+                $payload['kind'] = $ext['kind'];
+                $payload['url'] = $ext['url'];
+                $payload['mime'] = $ext['mime'];
             }
+            $payload['provider'] = $ext['provider'];
+            $payload['orientation'] = $ext['orientation'];
+            $payload['controllable'] = $ext['controllable'];
         }
 
         return response()->json($payload)->header('Cache-Control', 'no-store, private');

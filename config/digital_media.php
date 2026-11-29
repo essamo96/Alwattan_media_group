@@ -14,7 +14,21 @@ return [
     | HLS segmentation
     |--------------------------------------------------------------------------
     */
-    'hls_segment_seconds' => (int) env('HLS_SEGMENT_SECONDS', 8),
+    // Chunk length in seconds (keyframes are forced every 2s, so use an even number).
+    // Shorter = faster start but more requests; 4 is a good balance.
+    'hls_segment_seconds' => (int) env('HLS_SEGMENT_SECONDS', 4),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Adaptive qualities (short side in px => max video bitrate in kbps)
+    |--------------------------------------------------------------------------
+    | The player starts on the lightest one and moves up when the connection
+    | allows. Qualities above the source size are skipped (never upscaled).
+    */
+    'hls_renditions' => [
+        360 => 900,
+        720 => 2800,
+    ],
 
     /*
     |--------------------------------------------------------------------------

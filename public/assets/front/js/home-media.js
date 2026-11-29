@@ -9,8 +9,12 @@
      slider does not auto-advance; when the video ends it moves to the next slide.
    - Leaving a video slide pauses its video (position kept for when the visitor returns).
    - Nothing is downloaded up front: the playable source (encrypted HLS, original file or
-     YouTube/Vimeo embed — decided server-side by the encryption setting) is fetched from
+     external link embed — decided server-side by the encryption setting) is fetched from
      /digital-media/{id}/source only when a slide plays.
+   - External links (YouTube, Vimeo, Facebook videos / reels, Instagram, TikTok, X…) play in the
+     slide's own frame; vertical clips (reels / shorts) get a vertical frame. Players without a
+     remote-control API (Facebook, Instagram, TikTok…) only start on the visitor's click (no
+     muted preview) and are removed — not left playing — when the visitor pauses or leaves.
    ========================================================================== */
 (function (window, document) {
     'use strict';
@@ -151,13 +155,26 @@
         }
     }
 
-    function embedSrc(url, provider, muted) {
+    function embedSrc(url, provider, muted, box) {
         var sep = url.indexOf('?') === -1 ? '?' : '&';
         if (provider === 'youtube') {
             return url + sep + 'autoplay=1&playsinline=1&modestbranding=1&enablejsapi=1&mute=' + (muted ? 1 : 0)
                 + '&origin=' + encodeURIComponent(window.location.origin);
         }
-        return url + sep + 'autoplay=1&playsinline=1&muted=' + (muted ? 1 : 0) + '&dnt=1';
+        if (provider === 'vimeo') {
+            return url + sep + 'autoplay=1&playsinline=1&muted=' + (muted ? 1 : 0) + '&dnt=1';
+        }
+        if (provider === 'facebook' && box) {
+            // Facebook's player lays itself out for the size it is told
+            return url + sep + 'width=' + box.w + '&height=' + box.h;
+        }
+        return url; // the platform URL already asks for autoplay where supported
+    }
+
+    /** YouTube / Vimeo answer postMessage commands; the other platforms cannot be driven. */
+    function isControllable(src) {
+        if (typeof src.controllable === 'boolean') return src.controllable;
+        return src.provider === 'youtube' || src.provider === 'vimeo';
     }
 
     // player events posted by the embeds → same playing/ended handling as <video>
@@ -274,14 +291,20 @@
             if (i !== current) throw new Error('stale');
             var slide = videoSlides[i];
             var stage = slide.querySelector('[data-hvs-stage]');
-            var st = { kind: src.kind, provider: src.provider, muted: !!opts.muted, user: !!opts.user, preview: !!opts.preview, playing: false, retried: !!opts.retried };
+            var st = { kind: src.kind, provider: src.provider, muted: !!opts.muted, user: !!opts.user, preview: !!opts.preview, preload: !!opts.preload, playing: false, retried: !!opts.retried };
+            if (src.kind === 'embed') {
+                st.controllable = isControllable(src);
+                // an embed we cannot mute / pause would play aloud on its own: wait for the visitor's click
+                if (!st.controllable && !st.user) throw new Error('nopreview');
+            }
 
             if (src.kind === 'hls' || src.kind === 'file') {
                 var v = document.createElement('video');
                 v.setAttribute('playsinline', '');
                 v.setAttribute('controlslist', 'nodownload noplaybackrate');
                 v.setAttribute('disablepictureinpicture', '');
-                v.preload = 'auto';
+                // an intent preload only fetches the start; real playback loads normally
+                v.preload = opts.preload ? 'metadata' : 'auto';
                 v.muted = st.muted;
                 v.controls = st.user;
                 v.addEventListener('contextmenu', function (e) { e.preventDefault(); });
@@ -300,7 +323,17 @@
 
                 if (src.kind === 'hls') {
                     if (window.Hls && window.Hls.isSupported()) {
-                        st.hls = new window.Hls({ enableWorker: true, xhrSetup: function (xhr) { xhr.withCredentials = true; } });
+                        var cfg = window.dmFastStartHlsConfig ? window.dmFastStartHlsConfig() : { enableWorker: true, startFragPrefetch: true, capLevelToPlayerSize: true, abrEwmaDefaultEstimate: 1000000 };
+                        // an intent preload fetches exactly one chunk, in the light quality, then stops
+                        if (opts.preload) { cfg.startLevel = 0; cfg.capLevelToPlayerSize = false; }
+                        st.hls = new window.Hls(cfg);
+                        if (opts.preload) {
+                            var firstChunk = function () {
+                                st.hls.off(window.Hls.Events.FRAG_BUFFERED, firstChunk);
+                                if (st.preload && !st.dead) { st.hls.stopLoad(); st.loadStopped = true; }
+                            };
+                            st.hls.on(window.Hls.Events.FRAG_BUFFERED, firstChunk);
+                        }
                         st.hls.on(window.Hls.Events.ERROR, function (evt, data) {
                             if (!st.dead && data && data.fatal) onMediaError(i);
                         });
@@ -315,14 +348,24 @@
                     v.src = src.url;
                 }
             } else if (src.kind === 'embed' && src.url) {
+                var portrait = src.orientation === 'portrait';
+                stage.classList.toggle('is-portrait', portrait);
+                stage.classList.add('is-embed');
+                var r = stage.getBoundingClientRect();
+                var bh = Math.round(r.height) || 360;
+                var box = portrait
+                    ? { w: Math.round(bh * 9 / 16), h: bh }
+                    : { w: Math.round(r.width) || 640, h: bh };
                 var f = document.createElement('iframe');
-                f.src = embedSrc(src.url, src.provider, st.muted);
+                f.src = embedSrc(src.url, src.provider, st.muted, box);
+                f.className = 'hvs__embed hvs__embed--' + (src.provider || 'web');
                 f.title = slide.querySelector('.hvs__title') ? slide.querySelector('.hvs__title').textContent : '';
                 f.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
                 f.setAttribute('allowfullscreen', '');
                 f.referrerPolicy = 'strict-origin-when-cross-origin';
                 f.addEventListener('load', function () {
                     setLoading(i, false);
+                    f.classList.add('is-loaded');
                     // ask the embed to report play / pause / ended
                     if (st.provider === 'youtube') embedPost(st, { event: 'listening', id: 'hero' + i, channel: 'widget' });
                     if (st.provider === 'vimeo') ['play', 'pause', 'ended'].forEach(function (ev) { embedPost(st, { method: 'addEventListener', value: ev }); });
@@ -431,6 +474,10 @@
             if (reason === 'leaving') st.leaving = true;
             if (reason === 'auto') st.autoPaused = true;
             st.el.pause();
+        } else if (st.iframe && !st.controllable) {
+            // no remote pause: remove the player when the visitor pauses or moves on (otherwise it
+            // keeps talking off-screen); scrolling away / hiding the tab leaves it alone
+            if (reason !== 'auto') teardown(i);
         } else if (st.iframe && st.playing) {
             embedCommand(st, 'pause');
             st.playing = false;
@@ -451,7 +498,10 @@
             delete players[i];
         }
         var stage = slide.querySelector('[data-hvs-stage]');
-        if (stage) stage.innerHTML = '';
+        if (stage) {
+            stage.innerHTML = '';
+            stage.classList.remove('is-portrait', 'is-embed');
+        }
         slide.classList.remove('is-started', 'is-loading');
         paintPlaying(i);
         paintMute(i);
@@ -468,8 +518,14 @@
             // the muted preview becomes a real viewing: sound on, controls on, count the view
             st.user = true;
             st.preview = false;
+            st.preload = false;
             st.muted = false;
             countView(mediaId(i));
+            if (st.hls && st.loadStopped) {
+                st.loadStopped = false;
+                st.hls.startLoad(-1); // continue from the preloaded chunk, qualities free to move up
+            }
+            if (st.el) st.el.preload = 'auto';
             if (st.el) {
                 st.el.controls = true;
                 st.el.muted = false;
@@ -656,6 +712,21 @@
         // RTL: the next slide sits on the left, so a swipe to the right brings it in
         goTo(current + ((dx > 0) === rtl ? 1 : -1));
     }, { passive: true });
+
+    // intent preload: when the pointer rests on (or keyboard focus reaches) the play controls,
+    // fetch the source and the first chunk so the click plays instantly
+    function preloadCurrent() {
+        if (!isVideo(current) || players[current]) return;
+        // (for an embed that cannot be paused this only warms the source: it waits for the click)
+
+        mount(current, { preload: true, muted: false }).catch(function () {});
+    }
+    root.addEventListener('pointerover', function (e) {
+        if (e.pointerType === 'mouse' && e.target.closest('[data-hvs-play], .hvs__screen')) preloadCurrent();
+    });
+    root.addEventListener('focusin', function (e) {
+        if (e.target.closest('[data-hvs-play]')) preloadCurrent();
+    });
 
     // keyboard users get time to read: hold the rotation while a control has visible focus
     root.addEventListener('focusin', function (e) {

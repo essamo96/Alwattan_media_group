@@ -70,7 +70,7 @@
                             </div>
                             <div class="form-check form-check-custom form-check-solid">
                                 <input class="form-check-input" type="radio" name="source_type" value="external" id="src_external" {{ old('source_type') === 'external' ? 'checked' : '' }}>
-                                <label class="form-check-label" for="src_external">رابط خارجي (YouTube / Vimeo / SoundCloud / Live)</label>
+                                <label class="form-check-label" for="src_external">رابط خارجي (YouTube / Facebook / Instagram / TikTok / Vimeo / X / SoundCloud / Live)</label>
                             </div>
                         </div>
                     </div>
@@ -79,6 +79,7 @@
                         <label class="col-md-3 col-form-label">الرابط الخارجي</label>
                         <div class="col-md-6">
                             <input type="url" name="external_url" class="form-control" value="{{ old('external_url') }}" placeholder="https://...">
+                            <div class="form-text">يُعرض الفيديو داخل مشغّل الموقع نفسه دون مغادرة الصفحة: يوتيوب (وShorts)، فيسبوك (فيديو / Reels / روابط المشاركة)، إنستغرام، تيك توك، فيميو، Dailymotion، X، Google Drive، SoundCloud، أو رابط مباشر ‎.mp4 / .m3u8. المقاطع العمودية (Reels / Shorts) تُعرض بإطار عمودي تلقائياً.</div>
                         </div>
                     </div>
 

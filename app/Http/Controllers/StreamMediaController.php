@@ -34,6 +34,11 @@ class StreamMediaController extends Controller
         ]);
     }
 
+    /**
+     * Entry playlist: the master playlist (several qualities) for videos processed with
+     * adaptive chunks, or a single media playlist for older / audio items. Every reference
+     * inside is rewritten to a signed URL.
+     */
     public function playlist(Request $request, $id)
     {
         $item = $this->publishedItem($id);
@@ -44,17 +49,54 @@ class StreamMediaController extends Controller
             abort(404);
         }
 
-        // The playlist link itself stays short-lived (5 min to start watching), but hls.js requests
-        // the key and segments progressively while the video plays: they must stay valid for the
-        // whole viewing, or a video longer than the TTL stops mid-way with 403 errors.
+        return $this->playlistResponse($this->rewritePlaylist($item, $disk->get($path), ''));
+    }
+
+    /**
+     * A file inside the item's HLS folder: a quality's playlist (v0/index.m3u8) or a chunk
+     * (seg_00000.ts / v0/seg_00000.ts). Only these names are accepted.
+     */
+    public function asset(Request $request, $id, $path)
+    {
+        $item = $this->publishedItem($id);
+        if (!preg_match('#^(v\d{1,2}/)?(index\.m3u8|seg_\d{5}\.ts)$#', (string) $path)) {
+            abort(404);
+        }
+
+        $disk = Storage::disk('private');
+        $relative = $this->baseDir($item) . '/' . $path;
+        if (!$disk->exists($relative)) {
+            abort(404);
+        }
+
+        if (str_ends_with($path, '.m3u8')) {
+            $prefix = str_contains($path, '/') ? dirname($path) . '/' : '';
+            return $this->playlistResponse($this->rewritePlaylist($item, $disk->get($relative), $prefix));
+        }
+
+        return $this->streamFile($disk->path($relative), 'video/mp2t', true);
+    }
+
+    /** Folder of the item's current HLS output (versioned build folder or legacy hls/{id}). */
+    private function baseDir(MediaItem $item): string
+    {
+        $dir = dirname((string) $item->hls_playlist_path);
+        return ($dir === '.' || $dir === '') ? 'hls/' . $item->id : $dir;
+    }
+
+    /**
+     * Turn relative names into signed URLs. The playlist link itself is short-lived (5 min to
+     * start watching), but hls.js requests qualities, the key and chunks progressively while the
+     * video plays (and again when switching quality): those stay valid for the whole viewing.
+     */
+    private function rewritePlaylist(MediaItem $item, string $content, string $prefix): string
+    {
         $baseTtl = (int) config('digital_media.stream_url_ttl', 300);
         $viewing = (int) $item->duration > 0
             ? (int) $item->duration + $baseTtl * 2
             : (int) config('digital_media.file_url_ttl', 14400);
         $ttl = now()->addSeconds(max($baseTtl, $viewing));
-        $content = $disk->get($path);
 
-        // Rewrite relative key + segment names to short-lived signed URLs
         $keyUrl = URL::temporarySignedRoute('stream.media.key', $ttl, ['id' => $item->id]);
         $content = preg_replace(
             '/#EXT-X-KEY:METHOD=AES-128,URI="[^"]*"/',
@@ -62,13 +104,17 @@ class StreamMediaController extends Controller
             $content
         );
 
-        $content = preg_replace_callback('/^(seg_\d+\.ts)$/m', function ($m) use ($item, $ttl) {
-            return URL::temporarySignedRoute('stream.media.segment', $ttl, [
+        // every non-comment line is a reference: a quality playlist (master) or a chunk (media)
+        return preg_replace_callback('/^(?!#)(\S+)$/m', function ($m) use ($item, $ttl, $prefix) {
+            return URL::temporarySignedRoute('stream.media.asset', $ttl, [
                 'id' => $item->id,
-                'segment' => $m[1],
+                'path' => $prefix . $m[1],
             ]);
         }, $content);
+    }
 
+    private function playlistResponse(string $content)
+    {
         return response($content, 200, [
             'Content-Type' => 'application/vnd.apple.mpegurl',
             'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
@@ -142,7 +188,7 @@ class StreamMediaController extends Controller
             ->firstOrFail();
     }
 
-    private function streamFile(string $absolute, string $mime): StreamedResponse
+    private function streamFile(string $absolute, string $mime, bool $cacheable = false): StreamedResponse
     {
         return response()->stream(function () use ($absolute) {
             $handle = fopen($absolute, 'rb');
@@ -154,7 +200,9 @@ class StreamMediaController extends Controller
         }, 200, [
             'Content-Type' => $mime,
             'Content-Length' => filesize($absolute),
-            'Cache-Control' => 'no-store, no-cache, must-revalidate, private',
+            // chunks never change once built: let the visitor's browser keep them (private only), so
+            // seeking back or replaying does not download them again
+            'Cache-Control' => $cacheable ? 'private, max-age=86400, immutable' : 'no-store, no-cache, must-revalidate, private',
             'Accept-Ranges' => 'none',
             'X-Content-Type-Options' => 'nosniff',
         ]);

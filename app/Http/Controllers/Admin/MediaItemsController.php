@@ -51,7 +51,8 @@ class MediaItemsController extends AdminController
             if ($row->show_in_hero_slider) {
                 $html .= ' <span class="badge badge-light-primary ms-2" title="يظهر في سلايدر فيديوهات الواجهة الرئيسية (ترتيب ' . (int) $row->hero_sort_order . ')">سلايدر الرئيسية</span>';
             }
-            if ($row->status === 'published' && $row->hasDirectFile() && empty($row->hls_playlist_path)) {
+            if ($row->status === 'published' && $row->source_type === 'upload' && empty($row->encryption_key_path)
+                && ($row->hasDirectFile() || !empty($row->hls_playlist_path))) {
                 $html .= ' <span class="badge badge-light-warning ms-1" title="نُشر بدون تشفير أثناء تعطيل التشفير من الإعدادات">غير مشفّر</span>';
             }
             return $html;
@@ -122,7 +123,7 @@ class MediaItemsController extends AdminController
             $item->update(['status' => 'published']);
         }
 
-        $this->flashSaved($request, self::INSERT_SUCCESS_MESSAGE, $processingError);
+        $this->flashSaved($request, self::INSERT_SUCCESS_MESSAGE, $processingError ?? $this->externalLinkProblem($item));
         return redirect(route('digital_media.items.view'));
     }
 
@@ -194,7 +195,8 @@ class MediaItemsController extends AdminController
         } elseif ($info->source_type === 'upload' && $info->hasDirectFile()) {
             if ($encryption && $request->boolean('encrypt_now')) {
                 // original published unencrypted earlier: encrypt it now that encryption is on
-                $processingError = $this->startProcessing($info);
+                // (it keeps playing from its current version until the encrypted one is ready)
+                $processingError = $this->startProcessing($info, true);
             } elseif (!$encryption && $info->status === 'failed') {
                 // encryption failed (e.g. no FFmpeg on the host) and is now off: publish the original
                 $processingError = $this->publishDirect($info);
@@ -203,7 +205,7 @@ class MediaItemsController extends AdminController
             $info->update(['status' => 'published']);
         }
 
-        $this->flashSaved($request, self::UPDATE_SUCCESS, $processingError);
+        $this->flashSaved($request, self::UPDATE_SUCCESS, $processingError ?? $this->externalLinkProblem($info));
         return redirect(route('digital_media.items.view'));
     }
 
@@ -416,6 +418,9 @@ class MediaItemsController extends AdminController
         }
         $item->update($data);
 
+        // fast start: plain chunks when FFmpeg is available (the original plays meanwhile)
+        $this->chunkPlain($item->fresh());
+
         return null;
     }
 
@@ -435,27 +440,67 @@ class MediaItemsController extends AdminController
      * Queue (or, with QUEUE_DRIVER=sync, run) the HLS encryption job.
      * Returns the failure reason when processing could not run, so the admin sees it.
      */
-    private function startProcessing(MediaItem $item): ?string
+    private function startProcessing(MediaItem $item, bool $keepPublished = false): ?string
     {
         if ($problem = ProcessEncryptedMediaJob::environmentProblem()) {
             // no point dispatching: the raw file stays, the item can be re-processed later
-            $item->update(['status' => 'failed', 'processing_error' => $problem]);
+            $item->update($keepPublished
+                ? ['processing_error' => $problem]
+                : ['status' => 'failed', 'processing_error' => $problem]);
             return $problem;
         }
 
-        $item->update(['status' => 'processing', 'processing_error' => null]);
-        ProcessEncryptedMediaJob::dispatch($item->id);
+        if (!$keepPublished) {
+            $item->update(['status' => 'processing', 'processing_error' => null]);
+        }
+        ProcessEncryptedMediaJob::dispatch($item->id, true, $keepPublished);
 
         $item->refresh();
+        if ($keepPublished) {
+            return $item->processing_error ?: null;
+        }
         return $item->status === 'failed' ? ($item->processing_error ?: 'فشلت معالجة الملف') : null;
+    }
+
+    /**
+     * Encryption off: split the already-published original into plain (unencrypted) chunks so it
+     * starts fast. Without FFmpeg it simply keeps playing from the original file.
+     */
+    private function chunkPlain(MediaItem $item): void
+    {
+        if (ProcessEncryptedMediaJob::environmentProblem()) {
+            return;
+        }
+        ProcessEncryptedMediaJob::dispatch($item->id, false, true);
     }
 
     private function flashSaved(Request $request, string $successMessage, ?string $processingError): void
     {
         if ($processingError) {
-            $request->session()->flash('warning', 'تم حفظ المحتوى، لكن تعذّرت معالجة الفيديو: ' . $processingError);
+            $prefix = str_starts_with($processingError, 'الرابط الخارجي') ? 'تم حفظ المحتوى، لكن ' : 'تم حفظ المحتوى، لكن تعذّرت معالجة الفيديو: ';
+            $request->session()->flash('warning', $prefix . $processingError);
             return;
         }
         $request->session()->flash('success', $successMessage);
+    }
+
+    /**
+     * External links play inside the site's player; checking here also resolves a share link
+     * (facebook.com/share/…, fb.watch…) once, so the first visitor does not wait for it.
+     */
+    private function externalLinkProblem(MediaItem $item): ?string
+    {
+        if ($item->source_type !== 'external' || empty($item->external_url)) {
+            return null;
+        }
+        $ext = MediaPlayback::external($item->external_url);
+        if ($ext['kind'] !== 'link') {
+            return null;
+        }
+        if (!empty($ext['unresolved'])) {
+            return 'الرابط الخارجي رابط مشاركة من فيسبوك لا يمكن عرضه داخل الموقع. افتح الرابط في المتصفح وانسخ عنوان الفيديو نفسه '
+                . '(مثل facebook.com/reel/… أو facebook.com/…/videos/…) ثم ضعه مكانه ليُعرض داخل مشغّل الموقع.';
+        }
+        return 'الرابط الخارجي ليس من منصة فيديو مدعومة، فسيظهر للزائر زر لفتحه على موقعه الأصلي بدلاً من تشغيله داخل الموقع.';
     }
 }

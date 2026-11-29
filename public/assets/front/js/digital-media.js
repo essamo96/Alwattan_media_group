@@ -112,7 +112,7 @@
         var stage = $('#dm-player-stage');
         if (stage) {
             stage.innerHTML = '';
-            stage.classList.remove('dm-modal__stage--audio');
+            stage.classList.remove('dm-modal__stage--audio', 'dm-modal__stage--embed', 'dm-modal__stage--portrait');
         }
     }
 
@@ -125,7 +125,7 @@
     function stageMessage(html) {
         var stage = $('#dm-player-stage');
         if (!stage) return;
-        stage.classList.remove('dm-modal__stage--audio');
+        stage.classList.remove('dm-modal__stage--audio', 'dm-modal__stage--embed', 'dm-modal__stage--portrait');
         stage.innerHTML = '<div class="dm-audio-shell">' + html + '</div>';
     }
 
@@ -149,8 +149,30 @@
         '</div>';
     }
 
+    /**
+     * hls.js tuned for a fast start: the first chunk is requested while the playlist is still
+     * being read, playback begins on the light quality (no bandwidth measured yet → ~1 Mbps
+     * assumed) and moves up automatically, never above the player's size; modest buffers so
+     * the start isn't delayed by downloading far ahead.
+     */
+    function fastStartHlsConfig() {
+        return {
+            enableWorker: true,
+            lowLatencyMode: false,
+            startFragPrefetch: true,
+            capLevelToPlayerSize: true,
+            abrEwmaDefaultEstimate: 1000000,
+            maxBufferLength: 20,
+            maxMaxBufferLength: 40,
+            backBufferLength: 30,
+            xhrSetup: function (xhr) { xhr.withCredentials = true; }
+        };
+    }
+    window.dmFastStartHlsConfig = fastStartHlsConfig;
+
     // kind: 'hls' (default — encrypted playlist) or 'file' (original upload, encryption switched off)
-    function mountHlsPlayer(playlistUrl, isAudio, poster, meta, kind) {
+    // external: the stream lives on another site (admin pasted a .m3u8 / .mp4 link)
+    function mountHlsPlayer(playlistUrl, isAudio, poster, meta, kind, external) {
         var stage = $('#dm-player-stage');
         destroyPlayer();
 
@@ -163,6 +185,7 @@
 
         setupAntiTheft(stage);
         var el = $('#dm-media-el');
+        if (external) el.removeAttribute('crossorigin');
 
         var plyrOptions = isAudio
             ? {
@@ -185,24 +208,32 @@
             ['pause', 'ended', 'waiting'].forEach(function (ev) { el.addEventListener(ev, function () { shell.classList.remove('is-playing'); }); });
         }
 
+        // the visitor clicked to watch: start as soon as the first chunk is in (if the browser
+        // refuses autoplay, Plyr's play button is there as before)
+        function startNow() {
+            var p = el.play();
+            if (p && p.catch) p.catch(function () {});
+        }
+
         if (kind === 'file') {
-            el.preload = 'metadata';
+            el.preload = 'auto';
             el.src = playlistUrl;
             plyrInstance = new Plyr(el, plyrOptions);
+            startNow();
         } else if (window.Hls && Hls.isSupported()) {
-            hlsInstance = new Hls({
-                enableWorker: true,
-                lowLatencyMode: false,
-                xhrSetup: function (xhr) { xhr.withCredentials = true; }
-            });
+            var hlsCfg = fastStartHlsConfig();
+            if (external) delete hlsCfg.xhrSetup; // a foreign server would refuse credentialed requests
+            hlsInstance = new Hls(hlsCfg);
             hlsInstance.loadSource(playlistUrl);
             hlsInstance.attachMedia(el);
             hlsInstance.on(Hls.Events.MANIFEST_PARSED, function () {
                 plyrInstance = new Plyr(el, plyrOptions);
+                startNow();
             });
         } else if (el.canPlayType('application/vnd.apple.mpegurl')) {
             el.src = playlistUrl;
             plyrInstance = new Plyr(el, plyrOptions);
+            startNow();
         } else {
             stageMessage('<p>HLS not supported in this browser</p>');
         }
@@ -212,16 +243,75 @@
         } catch (e) {}
     }
 
-    function mountEmbed(url) {
-        var stage = $('#dm-player-stage');
-        destroyPlayer();
-        stage.innerHTML = '<iframe src="' + escapeHtml(url) + '" allowfullscreen allow="autoplay; encrypted-media" referrerpolicy="strict-origin-when-cross-origin"></iframe>';
-        setupAntiTheft(stage);
+    function cssBg(url) {
+        return String(url || '').replace(/["'()\\\s]/g, encodeURIComponent);
     }
 
-    function mountExternalLink(url) {
+    /** Player URL with "start playing now" for the platforms that understand it. */
+    function embedAutoplay(url, provider) {
+        var sep = url.indexOf('?') === -1 ? '?' : '&';
+        if (provider === 'youtube') return url + sep + 'autoplay=1&playsinline=1&modestbranding=1';
+        if (provider === 'vimeo') return url + sep + 'autoplay=1&playsinline=1&dnt=1';
+        return url;
+    }
+
+    /**
+     * External link played inside the modal's own frame (YouTube, Vimeo, Facebook videos /
+     * reels, Instagram, TikTok, X, Drive…). Vertical clips (reels / shorts) get a vertical frame
+     * centred over a blurred cover instead of a squeezed 16:9 box.
+     * ext: {url, provider, orientation} (string accepted for older payloads)
+     */
+    function mountEmbed(ext, poster, title) {
+        if (typeof ext === 'string') ext = { url: ext, provider: null, orientation: 'landscape' };
+        var stage = $('#dm-player-stage');
         destroyPlayer();
-        stageMessage('<p>Live / External Stream</p><a class="dm-btn dm-btn--primary" href="' + escapeHtml(url) + '" target="_blank" rel="noopener">Open Stream</a>');
+        var portrait = ext.orientation === 'portrait';
+        stage.classList.add('dm-modal__stage--embed');
+        stage.classList.toggle('dm-modal__stage--portrait', portrait);
+
+        var bg = cssBg(poster);
+        stage.innerHTML =
+            (bg ? '<div class="dm-embed__ambient" style="background-image:url(' + bg + ')" aria-hidden="true"></div>' : '') +
+            '<div class="dm-embed' + (portrait ? ' dm-embed--portrait' : '') + ' dm-embed--' + escapeHtml(ext.provider || 'web') + '">' +
+                '<span class="dm-spinner dm-embed__spinner" aria-hidden="true"></span>' +
+                '<iframe title="' + escapeHtml(title || '') + '" allowfullscreen ' +
+                    'allow="autoplay; encrypted-media; fullscreen; picture-in-picture; clipboard-write; web-share" ' +
+                    'referrerpolicy="strict-origin-when-cross-origin"></iframe>' +
+            '</div>';
+        setupAntiTheft(stage);
+
+        var box = stage.querySelector('.dm-embed');
+        var frame = box.querySelector('iframe');
+        var url = embedAutoplay(ext.url, ext.provider);
+        if (ext.provider === 'facebook') {
+            // Facebook's player lays itself out for the size it is told: give it the real frame size
+            var r = frame.getBoundingClientRect();
+            var w = Math.round(r.width) || (portrait ? 360 : 960);
+            var h = Math.round(r.height) || Math.round(portrait ? w * 16 / 9 : w * 9 / 16);
+            url += '&width=' + w + '&height=' + h;
+        }
+        frame.addEventListener('load', function () { box.classList.add('is-loaded'); });
+        frame.src = url;
+    }
+
+    /** Last resort: a link no platform player can show — keep the visitor here, offer the source. */
+    function mountExternalLink(url, poster) {
+        var stage = $('#dm-player-stage');
+        destroyPlayer();
+        var host = '';
+        try { host = new URL(url).hostname.replace(/^www\./, ''); } catch (e) {}
+        var bg = cssBg(poster);
+        stage.classList.add('dm-modal__stage--embed');
+        stage.innerHTML =
+            (bg ? '<div class="dm-embed__ambient" style="background-image:url(' + bg + ')" aria-hidden="true"></div>' : '') +
+            '<div class="dm-embed dm-embed--link">' +
+                '<div class="dm-embed__link">' +
+                    '<p>' + escapeHtml(T.externalUnembeddable || 'This link cannot be played inside the site') + '</p>' +
+                    (host ? '<small>' + escapeHtml((T.externalSource || 'Source') + ': ' + host) + '</small>' : '') +
+                    '<a class="dm-btn dm-btn--primary" href="' + escapeHtml(url) + '" target="_blank" rel="noopener">' +
+                        escapeHtml(T.externalOpen || 'Watch on the original site') + '</a>' +
+                '</div>' +
+            '</div>';
     }
 
     // ------------------------------------------------------------ modal
@@ -594,13 +684,18 @@
             mountHlsPlayer(data.stream.playlist, data.media_type === 'audio', data.thumbnail, meta);
         } else if (data.source_type === 'upload' && data.stream && data.stream.file) {
             mountHlsPlayer(data.stream.file, data.media_type === 'audio', data.thumbnail, meta, 'file');
+        } else if (data.external && data.external.kind === 'embed') {
+            mountEmbed(data.external, data.thumbnail, data.title);
+        } else if (data.external && (data.external.kind === 'hls' || data.external.kind === 'file')) {
+            var extAudio = data.media_type === 'audio' || /^audio\//.test(data.external.mime || '');
+            mountHlsPlayer(data.external.url, extAudio, data.thumbnail, meta, data.external.kind === 'file' ? 'file' : 'hls', true);
         } else if (data.embed_url && data.embed_url !== data.external_url) {
-            mountEmbed(data.embed_url);
+            mountEmbed(data.embed_url, data.thumbnail, data.title);
         } else if (data.external_url) {
             if (/\.(m3u8)(\?|$)/i.test(data.external_url)) {
-                mountHlsPlayer(data.external_url, data.media_type === 'audio', data.thumbnail, meta);
+                mountHlsPlayer(data.external_url, data.media_type === 'audio', data.thumbnail, meta, 'hls', true);
             } else {
-                mountExternalLink(data.external_url);
+                mountExternalLink(data.external_url, data.thumbnail);
             }
         } else {
             stageMessage('<p>No media source</p>');

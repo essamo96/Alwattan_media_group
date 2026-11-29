@@ -70,7 +70,7 @@
                             </div>
                             <div class="form-check form-check-custom form-check-solid">
                                 <input class="form-check-input" type="radio" name="source_type" value="external" id="src_external" {{ old('source_type', $info->source_type) === 'external' ? 'checked' : '' }}>
-                                <label class="form-check-label" for="src_external">رابط خارجي (YouTube / Vimeo / SoundCloud / Live)</label>
+                                <label class="form-check-label" for="src_external">رابط خارجي (YouTube / Facebook / Instagram / TikTok / Vimeo / X / SoundCloud / Live)</label>
                             </div>
                         </div>
                     </div>
@@ -79,11 +79,12 @@
                         <label class="col-md-3 col-form-label">الرابط الخارجي</label>
                         <div class="col-md-6">
                             <input type="url" name="external_url" class="form-control" value="{{ old('external_url', $info->external_url) }}" placeholder="https://...">
+                            <div class="form-text">يُعرض الفيديو داخل مشغّل الموقع نفسه دون مغادرة الصفحة: يوتيوب (وShorts)، فيسبوك (فيديو / Reels / روابط المشاركة)، إنستغرام، تيك توك، فيميو، Dailymotion، X، Google Drive، SoundCloud، أو رابط مباشر ‎.mp4 / .m3u8. المقاطع العمودية (Reels / Shorts) تُعرض بإطار عمودي تلقائياً.</div>
                         </div>
                     </div>
 
                     <div id="source_upload">
-                        @if($info->hls_playlist_path)
+                        @if($info->hls_playlist_path && $info->encryption_key_path)
                         <div class="alert alert-success d-flex align-items-center mb-5">
                             <i class="ki-duotone ki-shield-tick fs-2 text-success me-3"><span class="path1"></span><span class="path2"></span></i>
                             <div>ملف HLS مشفّر موجود — الحالة: <strong>{{ $info->status }}</strong></div>
@@ -99,7 +100,7 @@
                         </div>
                         @elseif($info->status === 'published' && $info->hasDirectFile())
                         <div class="alert alert-warning mb-5">
-                            <div>الملف منشور <strong>بدون تشفير</strong> ويُشغَّل مباشرة من الملف الأصلي.</div>
+                            <div>الملف منشور <strong>بدون تشفير</strong>{{ $info->hls_playlist_path ? ' ومقسّم إلى مقاطع للتشغيل السريع.' : ' ويُشغَّل مباشرة من الملف الأصلي.' }}</div>
                             @if($encryption_enabled ?? true)
                             <div class="form-check form-check-custom form-check-solid mt-3">
                                 <input class="form-check-input" type="checkbox" value="1" name="encrypt_now" id="encrypt_now">
