@@ -10,6 +10,12 @@
     var DEFAULT_INTERVAL = 6000; // مدة بقاء كل شريحة بالمللي ثانية
 
     function init() {
+        // عند وجود شرائح فيديو المحتوى الرقمي داخل الهيرو، يتولى home-media.js الدورة الموحّدة
+        // (الفيديوهات ثم هذه الشرائح نفسها)؛ بدونها يعمل هذا الملف كما كان تماماً.
+        if (document.querySelector('#section-hero.hero-unified')) {
+            return;
+        }
+
         var imgSlides = document.querySelectorAll('#section-hero .jarallax-img');
         var textSlides = document.querySelectorAll('#section-hero .hero-text-slide');
         var count = Math.max(imgSlides.length, textSlides.length);

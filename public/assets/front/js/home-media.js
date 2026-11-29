@@ -1,29 +1,39 @@
 /* ==========================================================================
-   Homepage digital-media video slider (#section-hero-videos), shown before the
-   existing hero slider. Behaviour:
-   - Nothing is downloaded up front: the playable source (encrypted HLS, original
-     file or YouTube/Vimeo embed — decided server-side by the encryption setting)
-     is fetched from /digital-media/{id}/source only when a slide plays.
-   - data-mode="click": video plays only from "تشغيل الفيديو" / the big play button.
-     data-mode="autoplay_muted": the active slide previews muted with an unmute button
-     (skipped for prefers-reduced-motion and Save-Data visitors).
-   - Auto-rotation stops while the visitor plays a video, pauses on hover/focus,
-     when the slider leaves the viewport and when the tab is hidden.
+   Unified homepage hero (#section-hero.hero-unified): digital-media video slides
+   followed by the original hero slides, as ONE slider in the hero's own place.
+
+   Sequence: video 1 … video N → original 1 … original M → video 1 (loop).
+   - The original slides keep their exact markup/CSS (hero-slider.css): this file only
+     toggles their .is-active classes, like hero-slider.js does (which steps aside here).
+   - While a video plays (muted autoplay preview or the visitor's own viewing) the
+     slider does not auto-advance; when the video ends it moves to the next slide.
+   - Leaving a video slide pauses its video (position kept for when the visitor returns).
+   - Nothing is downloaded up front: the playable source (encrypted HLS, original file or
+     YouTube/Vimeo embed — decided server-side by the encryption setting) is fetched from
+     /digital-media/{id}/source only when a slide plays.
    ========================================================================== */
 (function (window, document) {
     'use strict';
 
-    var root = document.getElementById('section-hero-videos');
+    var root = document.querySelector('#section-hero.hero-unified');
     if (!root) return;
 
-    var slides = Array.prototype.slice.call(root.querySelectorAll('.hvs__slide'));
-    var dots = Array.prototype.slice.call(root.querySelectorAll('[data-hvs-go]'));
-    var ambient = Array.prototype.slice.call(root.querySelectorAll('.hvs__ambient-img'));
-    if (!slides.length) return;
+    var videoSlides = Array.prototype.slice.call(root.querySelectorAll('.hvs__slide'));
+    var oldImgs = Array.prototype.slice.call(root.querySelectorAll('.jarallax-img'));
+    var oldTexts = Array.prototype.slice.call(root.querySelectorAll('.hero-text-slide'));
+    var dots = Array.prototype.slice.call(root.querySelectorAll('[data-hero-go]'));
+
+    var V = videoSlides.length;
+    var OLD = Math.max(oldImgs.length, oldTexts.length);
+    var TOTAL = V + OLD;
+    if (!V) return;
+
+    var OLD_INTERVAL = 6000;   // same as hero-slider.js
+    var VIDEO_INTERVAL = 8000; // a video slide nobody plays stays a little longer
+    var SOURCE_TTL = 4 * 60 * 1000; // re-fetch signed sources older than this
 
     var rtl = (document.documentElement.getAttribute('dir') || '').toLowerCase() === 'rtl';
     var base = root.getAttribute('data-source-base');
-    var interval = parseInt(root.getAttribute('data-interval'), 10) || 8000;
     var labels = {
         play: root.getAttribute('data-label-play') || 'Play',
         pause: root.getAttribute('data-label-pause') || 'Pause',
@@ -33,23 +43,19 @@
     var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     var saveData = !!(navigator.connection && navigator.connection.saveData);
     var autoplay = root.getAttribute('data-mode') === 'autoplay_muted' && !reduceMotion && !saveData;
-    var multi = slides.length > 1;
 
     var current = 0;
     var timer = null;
-    var engaged = false;     // the visitor is watching: no auto-rotation
-    var hold = false;        // pointer/focus inside the slider
+    var hold = false;        // keyboard focus inside the slider controls
     var inView = true;
-    var players = {};        // slide index -> player state
+    var players = {};        // video index -> player state
     var sourceCache = {};    // media id -> {data, at}
     var counted = {};        // media ids whose view was counted this page load
-    var SOURCE_TTL = 4 * 60 * 1000; // signed HLS URLs live 5 minutes server-side
 
-    root.style.setProperty('--hvs-interval', interval + 'ms');
+    function isVideo(n) { return n < V; }
+    function mediaId(i) { return videoSlides[i].getAttribute('data-media-id'); }
 
-    // ------------------------------------------------------------ helpers
-    function mediaId(i) { return slides[i].getAttribute('data-media-id'); }
-
+    // ------------------------------------------------------------ sources
     function fetchSource(i, count) {
         var id = mediaId(i);
         var cached = sourceCache[id];
@@ -79,7 +85,7 @@
     /** Hand over to the site's modal player (digital-media.js) when inline playback is impossible. */
     function openModal(i) {
         if (!document.getElementById('dm-player-modal')) {
-            var more = slides[i].querySelector('.hvs-btn--ghost');
+            var more = videoSlides[i].querySelector('.hvs-btn--ghost');
             if (more) window.location.href = more.href;
             return;
         }
@@ -93,11 +99,12 @@
         b.remove();
     }
 
-    function setLoading(i, on) { slides[i].classList.toggle('is-loading', !!on); }
+    // ------------------------------------------------------------ painting
+    function setLoading(i, on) { videoSlides[i].classList.toggle('is-loading', !!on); }
 
     // "is-playing" (pause icon / label) reflects the visitor's own viewing, not a muted preview
     function paintPlaying(i) {
-        var slide = slides[i];
+        var slide = videoSlides[i];
         var st = players[i];
         var playing = !!(st && st.user && st.playing);
         slide.classList.toggle('is-playing', playing);
@@ -110,10 +117,8 @@
 
     function paintMute(i) {
         var st = players[i];
-        var btn = slides[i].querySelector('[data-hvs-mute]');
+        var btn = videoSlides[i].querySelector('[data-hvs-mute]');
         if (!btn) return;
-        // the unmute pill is for the muted autoplay preview; once the visitor engages,
-        // native controls (video) or the embed's own controls take over
         var show = !!(st && st.preview && !st.user);
         btn.hidden = !show;
         if (!show) return;
@@ -123,19 +128,26 @@
         if (text) text.textContent = st.muted ? labels.unmute : labels.mute;
     }
 
+    /** Any video on the current slide playing (preview or real) blocks auto-advance. */
+    function currentIsPlaying() {
+        if (!isVideo(current)) return false;
+        var st = players[current];
+        return !!(st && st.playing);
+    }
+
     // ------------------------------------------------------------ embeds (YouTube / Vimeo)
-    function embedCommand(st, cmd) {
+    function embedPost(st, msg) {
         if (!st.iframe || !st.iframe.contentWindow) return;
-        var msg;
+        try { st.iframe.contentWindow.postMessage(JSON.stringify(msg), '*'); } catch (e) {}
+    }
+
+    function embedCommand(st, cmd) {
         if (st.provider === 'youtube') {
             var map = { play: 'playVideo', pause: 'pauseVideo', mute: 'mute', unmute: 'unMute' };
-            msg = { event: 'command', func: map[cmd], args: [] };
+            embedPost(st, { event: 'command', func: map[cmd], args: [] });
         } else if (st.provider === 'vimeo') {
             var vmap = { play: { method: 'play' }, pause: { method: 'pause' }, mute: { method: 'setVolume', value: 0 }, unmute: { method: 'setVolume', value: 1 } };
-            msg = vmap[cmd];
-        }
-        if (msg) {
-            try { st.iframe.contentWindow.postMessage(JSON.stringify(msg), '*'); } catch (e) {}
+            embedPost(st, vmap[cmd]);
         }
     }
 
@@ -148,6 +160,29 @@
         return url + sep + 'autoplay=1&playsinline=1&muted=' + (muted ? 1 : 0) + '&dnt=1';
     }
 
+    // player events posted by the embeds → same playing/ended handling as <video>
+    window.addEventListener('message', function (e) {
+        Object.keys(players).forEach(function (k) {
+            var st = players[k];
+            if (!st.iframe || e.source !== st.iframe.contentWindow) return;
+            var data = e.data;
+            if (typeof data === 'string') { try { data = JSON.parse(data); } catch (err) { return; } }
+            if (!data) return;
+            var state = null;
+            if (st.provider === 'youtube') {
+                if (data.event === 'onStateChange') state = data.info;
+                else if (data.event === 'infoDelivery' && data.info && typeof data.info.playerState === 'number') state = data.info.playerState;
+                state = state === 1 ? 'play' : state === 2 ? 'pause' : state === 0 ? 'ended' : null;
+            } else if (st.provider === 'vimeo') {
+                if (data.event === 'ready') {
+                    ['play', 'pause', 'ended'].forEach(function (ev) { embedPost(st, { method: 'addEventListener', value: ev }); });
+                }
+                state = ['play', 'pause', 'ended'].indexOf(data.event) !== -1 ? data.event : null;
+            }
+            if (state) onMediaState(+k, state);
+        });
+    });
+
     // ------------------------------------------------------------ player lifecycle
     function mount(i, opts) {
         if (players[i]) return Promise.resolve(players[i]);
@@ -155,9 +190,9 @@
 
         return fetchSource(i, opts.user).then(function (src) {
             if (i !== current) throw new Error('stale');
-            var slide = slides[i];
+            var slide = videoSlides[i];
             var stage = slide.querySelector('[data-hvs-stage]');
-            var st = { kind: src.kind, provider: src.provider, muted: !!opts.muted, user: !!opts.user, preview: !!opts.preview, playing: false };
+            var st = { kind: src.kind, provider: src.provider, muted: !!opts.muted, user: !!opts.user, preview: !!opts.preview, playing: false, retried: !!opts.retried };
 
             if (src.kind === 'hls' || src.kind === 'file') {
                 var v = document.createElement('video');
@@ -168,37 +203,16 @@
                 v.muted = st.muted;
                 v.controls = st.user;
                 v.addEventListener('contextmenu', function (e) { e.preventDefault(); });
-                v.addEventListener('playing', function () {
-                    if (st.dead) return;
-                    setLoading(i, false);
-                    slide.classList.add('is-started');
-                    st.playing = true;
-                    paintPlaying(i);
-                });
+                v.addEventListener('playing', function () { if (!st.dead) onMediaState(i, 'play'); });
                 v.addEventListener('waiting', function () { if (!st.dead) setLoading(i, true); });
-                v.addEventListener('pause', function () {
-                    if (st.dead) return;
-                    st.playing = false;
-                    paintPlaying(i);
-                    if (st.autoPaused) {
-                        // paused by us (slider scrolled away / tab hidden): the visitor keeps their place
-                        st.autoPaused = false;
-                        setLoading(i, false);
-                    } else if (st.user && !v.ended) {
-                        onUserPaused();
-                    }
-                });
-                v.addEventListener('ended', function () { if (!st.dead) onEnded(i); });
+                v.addEventListener('pause', function () { if (!st.dead && !v.ended) onMediaState(i, 'pause'); });
+                v.addEventListener('ended', function () { if (!st.dead) onMediaState(i, 'ended'); });
                 v.addEventListener('volumechange', function () {
                     if (st.dead) return;
                     st.muted = v.muted;
                     paintMute(i);
                 });
-                v.addEventListener('error', function () {
-                    if (st.dead) return;
-                    teardown(i);
-                    if (st.user) openModal(i);
-                });
+                v.addEventListener('error', function () { if (!st.dead) onMediaError(i); });
                 stage.appendChild(v);
                 st.el = v;
 
@@ -206,7 +220,7 @@
                     if (window.Hls && window.Hls.isSupported()) {
                         st.hls = new window.Hls({ enableWorker: true, xhrSetup: function (xhr) { xhr.withCredentials = true; } });
                         st.hls.on(window.Hls.Events.ERROR, function (evt, data) {
-                            if (!st.dead && data && data.fatal) { teardown(i); if (st.user) openModal(i); }
+                            if (!st.dead && data && data.fatal) onMediaError(i);
                         });
                         st.hls.loadSource(src.url);
                         st.hls.attachMedia(v);
@@ -225,11 +239,22 @@
                 f.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
                 f.setAttribute('allowfullscreen', '');
                 f.referrerPolicy = 'strict-origin-when-cross-origin';
-                f.addEventListener('load', function () { setLoading(i, false); });
+                f.addEventListener('load', function () {
+                    setLoading(i, false);
+                    // ask the embed to report play / pause / ended
+                    if (st.provider === 'youtube') embedPost(st, { event: 'listening', id: 'hero' + i, channel: 'widget' });
+                    if (st.provider === 'vimeo') ['play', 'pause', 'ended'].forEach(function (ev) { embedPost(st, { method: 'addEventListener', value: ev }); });
+                });
                 stage.appendChild(f);
                 st.iframe = f;
-                st.playing = true;
                 slide.classList.add('is-started');
+                st.playing = true; // autoplay=1; corrected by the embed's own events
+                // a preview embed that never reports its state must not hold the slider forever
+                if (st.preview) {
+                    st.watchdog = window.setTimeout(function () {
+                        if (!st.dead && !st.heard && !st.user) { st.playing = false; restartTimer(); }
+                    }, 10000);
+                }
             } else {
                 throw new Error('none');
             }
@@ -237,6 +262,7 @@
             players[i] = st;
             paintPlaying(i);
             paintMute(i);
+            restartTimer();
             return st;
         }).catch(function (err) {
             setLoading(i, false);
@@ -244,6 +270,55 @@
             if (opts.user) openModal(i);
             throw err;
         });
+    }
+
+    /** Single place where play / pause / ended from <video> or an embed are handled. */
+    function onMediaState(i, state) {
+        var st = players[i];
+        if (!st) return;
+        if (st.iframe) st.heard = true;
+        var slide = videoSlides[i];
+
+        if (state === 'play') {
+            setLoading(i, false);
+            slide.classList.add('is-started');
+            st.playing = true;
+        } else if (state === 'pause') {
+            st.playing = false;
+            if (st.leaving) {
+                // paused because the visitor moved to another slide: nothing else to do
+                st.leaving = false;
+            } else if (st.autoPaused) {
+                // paused by us (slider scrolled away / tab hidden)
+                st.autoPaused = false;
+                setLoading(i, false);
+            }
+        } else if (state === 'ended') {
+            st.playing = false;
+            paintPlaying(i);
+            if (i === current) {
+                // the video finished: continue the cycle with the next slide
+                window.setTimeout(function () { if (i === current) goTo(current + 1); }, 500);
+            }
+            return;
+        }
+        paintPlaying(i);
+        if (i === current) restartTimer();
+    }
+
+    function onMediaError(i) {
+        var st = players[i];
+        var wasUser = st && st.user;
+        var retried = st && st.retried;
+        teardown(i);
+        if (!wasUser) { restartTimer(); return; }
+        if (!retried && i === current) {
+            // e.g. a signed link expired while paused for a long time: get a fresh one once
+            delete sourceCache[mediaId(i)];
+            mount(i, { user: true, muted: false, retried: true }).then(function () { play(i); }).catch(function () {});
+        } else {
+            openModal(i);
+        }
     }
 
     function play(i) {
@@ -254,9 +329,9 @@
             var p = st.el.play();
             if (p && p.catch) {
                 p.catch(function () {
-                    // autoplay refused (browser policy): fall back to the poster + play button
                     setLoading(i, false);
-                    if (st.preview && !st.user) teardown(i);
+                    // autoplay refused by the browser: fall back to the poster + play button
+                    if (st.preview && !st.user) { teardown(i); restartTimer(); }
                 });
             }
         } else if (st.iframe) {
@@ -266,12 +341,15 @@
         }
     }
 
-    function pause(i) {
+    function pause(i, reason) {
         var st = players[i];
         if (!st) return;
         if (st.el) {
+            if (st.el.paused) return;
+            if (reason === 'leaving') st.leaving = true;
+            if (reason === 'auto') st.autoPaused = true;
             st.el.pause();
-        } else if (st.iframe) {
+        } else if (st.iframe && st.playing) {
             embedCommand(st, 'pause');
             st.playing = false;
             paintPlaying(i);
@@ -280,9 +358,10 @@
 
     function teardown(i) {
         var st = players[i];
-        var slide = slides[i];
+        var slide = videoSlides[i];
         if (st) {
             st.dead = true;
+            if (st.watchdog) window.clearTimeout(st.watchdog);
             if (st.hls) { try { st.hls.destroy(); } catch (e) {} }
             if (st.el) {
                 try { st.el.pause(); st.el.removeAttribute('src'); st.el.load(); } catch (e) {}
@@ -296,42 +375,11 @@
         paintMute(i);
     }
 
-    // ------------------------------------------------------------ visitor actions
-    function engage() {
-        engaged = true;
-        root.classList.add('is-engaged');
-        stopTimer();
-    }
-
-    function disengage() {
-        engaged = false;
-        root.classList.remove('is-engaged');
-        restartTimer();
-    }
-
-    function onUserPaused() {
-        // a paused video keeps its place; the slider may move on again after a full interval
-        disengage();
-    }
-
-    function onEnded(i) {
-        var st = players[i];
-        if (st) st.playing = false;
-        paintPlaying(i);
-        if (st && st.user) {
-            disengage();
-        } else if (multi) {
-            goTo(current + 1);
-        } else {
-            teardown(i);
-        }
-    }
-
+    // ------------------------------------------------------------ visitor actions on a video slide
     function togglePlay(i) {
         var st = players[i];
         if (!st) {
-            engage();
-            mount(i, { user: true, muted: false }).then(function () { play(i); }).catch(function () { disengage(); });
+            mount(i, { user: true, muted: false }).then(function () { play(i); }).catch(function () {});
             return;
         }
         if (!st.user) {
@@ -340,7 +388,6 @@
             st.preview = false;
             st.muted = false;
             countView(mediaId(i));
-            engage();
             if (st.el) {
                 st.el.controls = true;
                 st.el.muted = false;
@@ -348,17 +395,19 @@
             } else if (st.iframe) {
                 embedCommand(st, 'unmute');
                 embedCommand(st, 'play');
+                st.playing = true;
             }
             paintPlaying(i);
             paintMute(i);
+            restartTimer();
             return;
         }
         var playing = st.el ? !st.el.paused : st.playing;
         if (playing) {
             pause(i);
-            if (st.iframe) disengage();
+            if (st.iframe) restartTimer();
         } else {
-            engage();
+            if (st.el) st.el.controls = true;
             play(i);
         }
     }
@@ -384,16 +433,12 @@
         } else {
             embedCommand(st, st.muted ? 'mute' : 'unmute');
         }
-        if (!st.muted) {
-            // listening with sound = watching: stop the rotation, count the view
-            countView(mediaId(i));
-            engage();
-        }
+        if (!st.muted) countView(mediaId(i));
         paintMute(i);
     }
 
     function startPreview() {
-        if (!autoplay || !inView || document.hidden) return;
+        if (!autoplay || !inView || document.hidden || !isVideo(current)) return;
         var i = current;
         var st = players[i];
         if (st) {
@@ -403,36 +448,62 @@
         mount(i, { preview: true, muted: true }).then(function () { play(i); }).catch(function () {});
     }
 
-    // ------------------------------------------------------------ slides
-    function loadPoster(i) {
-        if (i < 0 || i >= slides.length) return;
-        var img = slides[i].querySelector('.hvs__poster[data-src]');
+    // ------------------------------------------------------------ slides (videos + originals)
+    function loadPoster(n) {
+        if (n < 0 || !isVideo(n)) return;
+        var slide = videoSlides[n];
+        var img = slide.querySelector('.hvs__poster[data-src]');
         if (img) { img.src = img.getAttribute('data-src'); img.removeAttribute('data-src'); }
-        var amb = ambient[i];
-        if (amb && amb.getAttribute('data-bg')) {
+        var amb = slide.querySelector('.hvs__ambient[data-bg]');
+        if (amb) {
             amb.style.backgroundImage = 'url("' + amb.getAttribute('data-bg').replace(/"/g, '%22') + '")';
             amb.removeAttribute('data-bg');
         }
     }
 
-    function goTo(n) {
-        if (!multi) return;
-        n = (n + slides.length) % slides.length;
-        if (n === current) return;
+    function setOld(k, on) {
+        if (oldImgs[k]) oldImgs[k].classList.toggle('is-active', on);
+        if (oldTexts[k]) oldTexts[k].classList.toggle('is-active', on);
+    }
 
-        teardown(current);
-        slides[current].classList.remove('is-active');
-        slides[current].setAttribute('aria-hidden', 'true');
-        slides[current].setAttribute('inert', '');
-        if (ambient[current]) ambient[current].classList.remove('is-active');
+    function setVideoLayer(i, on) {
+        var slide = videoSlides[i];
+        slide.classList.toggle('is-active', on);
+        if (on) {
+            slide.removeAttribute('aria-hidden');
+            slide.removeAttribute('inert');
+        } else {
+            slide.setAttribute('aria-hidden', 'true');
+            slide.setAttribute('inert', '');
+        }
+    }
+
+    function goTo(n) {
+        n = (n + TOTAL) % TOTAL;
+        if (n === current) return;
+        var prev = current;
+
+        if (isVideo(prev)) {
+            pause(prev, 'leaving');
+            setVideoLayer(prev, false);
+            if (isVideo(n)) {
+                // keep the outgoing layer opaque underneath until the next video slide has faded in
+                var leaving = videoSlides[prev];
+                leaving.classList.add('is-leaving');
+                window.setTimeout(function () { leaving.classList.remove('is-leaving'); }, 850);
+            }
+        } else {
+            setOld(prev - V, false);
+        }
 
         current = n;
-        loadPoster(n);
-        loadPoster((n + 1) % slides.length);
-        slides[n].classList.add('is-active');
-        slides[n].removeAttribute('aria-hidden');
-        slides[n].removeAttribute('inert');
-        if (ambient[n]) ambient[n].classList.add('is-active');
+        if (isVideo(n)) {
+            loadPoster(n);
+            setVideoLayer(n, true);
+        } else {
+            setOld(n - V, true);
+        }
+        loadPoster((n + 1) % TOTAL);
 
         dots.forEach(function (d, k) {
             d.classList.toggle('is-active', k === n);
@@ -440,8 +511,6 @@
             else d.removeAttribute('aria-current');
         });
 
-        engaged = false;
-        root.classList.remove('is-engaged');
         restartTimer();
         startPreview();
     }
@@ -452,12 +521,17 @@
 
     function restartTimer() {
         stopTimer();
-        if (!multi) return;
+        var playing = currentIsPlaying();
+        var interval = isVideo(current) ? VIDEO_INTERVAL : OLD_INTERVAL;
+        root.style.setProperty('--hero-interval', interval + 'ms');
+        root.classList.toggle('is-engaged', playing);
+
         // restart the active dot's progress animation in step with the timer
-        var fill = dots[current] && dots[current].querySelector('.hvs__dot-fill');
+        var fill = dots[current] && dots[current].querySelector('.hero-nav__fill');
         if (fill) { fill.style.animation = 'none'; void fill.offsetWidth; fill.style.animation = ''; }
-        if (engaged || hold || !inView || document.hidden) {
-            root.classList.add('is-paused');
+
+        if (playing || hold || !inView || document.hidden) {
+            root.classList.toggle('is-paused', !playing);
             return;
         }
         root.classList.remove('is-paused');
@@ -469,28 +543,28 @@
         var t = e.target;
         if (t.closest('[data-hvs-play]')) { e.preventDefault(); togglePlay(current); return; }
         if (t.closest('[data-hvs-mute]')) { e.preventDefault(); toggleMute(current); return; }
+        if (t.closest('[data-hero-prev]')) { goTo(current - 1); return; }
+        if (t.closest('[data-hero-next]')) { goTo(current + 1); return; }
+        var dot = t.closest('[data-hero-go]');
+        if (dot) { goTo(parseInt(dot.getAttribute('data-hero-go'), 10)); return; }
         // tapping a muted preview (no controls yet) turns it into a real viewing
-        var pst = players[current];
-        if (pst && pst.el && !pst.user && t === pst.el) { e.preventDefault(); togglePlay(current); return; }
-        if (t.closest('[data-hvs-prev]')) { goTo(current - 1); return; }
-        if (t.closest('[data-hvs-next]')) { goTo(current + 1); return; }
-        var dot = t.closest('[data-hvs-go]');
-        if (dot) goTo(parseInt(dot.getAttribute('data-hvs-go'), 10));
+        var pst = isVideo(current) ? players[current] : null;
+        if (pst && pst.el && !pst.user && t === pst.el) { e.preventDefault(); togglePlay(current); }
     });
 
     root.addEventListener('keydown', function (e) {
-        if (!multi || !e.target.closest('.hvs__nav')) return;
+        if (!e.target.closest('.hero-nav')) return;
         if (e.key === 'ArrowLeft') { e.preventDefault(); goTo(current + (rtl ? 1 : -1)); }
         if (e.key === 'ArrowRight') { e.preventDefault(); goTo(current + (rtl ? -1 : 1)); }
     });
 
-    // swipe between slides on the text area (the video keeps its own gestures)
+    // swipe between slides (the video screen keeps its own gestures)
     var touchX = null;
     root.addEventListener('touchstart', function (e) {
         touchX = e.target.closest('.hvs__screen') ? null : e.touches[0].clientX;
     }, { passive: true });
     root.addEventListener('touchend', function (e) {
-        if (touchX === null || !multi) return;
+        if (touchX === null) return;
         var dx = e.changedTouches[0].clientX - touchX;
         touchX = null;
         if (Math.abs(dx) < 50) return;
@@ -498,28 +572,17 @@
         goTo(current + ((dx > 0) === rtl ? 1 : -1));
     }, { passive: true });
 
-    function setHold(on) {
-        if (hold === on) return;
-        hold = on;
-        restartTimer();
-    }
-    root.addEventListener('mouseenter', function () { setHold(true); });
-    root.addEventListener('mouseleave', function () { setHold(false); });
-    root.addEventListener('focusin', function () { setHold(true); });
+    // keyboard users get time to read: hold the rotation while a control has visible focus
+    root.addEventListener('focusin', function (e) {
+        var on = !!(e.target.matches && e.target.matches(':focus-visible'));
+        if (on !== hold) { hold = on; restartTimer(); }
+    });
     root.addEventListener('focusout', function (e) {
-        if (!root.contains(e.relatedTarget)) setHold(false);
+        if (hold && !root.contains(e.relatedTarget)) { hold = false; restartTimer(); }
     });
 
     function pauseAll() {
-        Object.keys(players).forEach(function (k) {
-            var st = players[k];
-            if (st.el && !st.el.paused) {
-                st.autoPaused = true;
-                st.el.pause();
-            } else if (st.iframe && st.playing) {
-                pause(+k);
-            }
-        });
+        Object.keys(players).forEach(function (k) { pause(+k, 'auto'); });
     }
 
     if ('IntersectionObserver' in window) {
@@ -527,27 +590,21 @@
             var visible = entries[0].intersectionRatio >= 0.35;
             if (visible === inView) return;
             inView = visible;
-            if (!inView) {
-                pauseAll();
-            } else {
-                startPreview();
-            }
+            if (!inView) pauseAll();
+            else startPreview();
             restartTimer();
         }, { threshold: [0, 0.35, 0.6] }).observe(root);
     }
 
     document.addEventListener('visibilitychange', function () {
-        if (document.hidden) {
-            pauseAll();
-        } else {
-            startPreview();
-        }
+        if (document.hidden) pauseAll();
+        else startPreview();
         restartTimer();
     });
 
-    // ------------------------------------------------------------ start
+    // ------------------------------------------------------------ start (video 1 is active from the markup)
     loadPoster(0);
-    if (multi) loadPoster(1);
+    loadPoster(1 % TOTAL);
     restartTimer();
     startPreview();
 })(window, document);

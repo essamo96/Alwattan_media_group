@@ -18,64 +18,71 @@
 }
 
 /* ==========================================================================
-   1) Video slider
+   1) Video slides inside the existing hero (#section-hero.hero-unified)
+   Each video slide is a full-size layer above the old slides' images, overlay and
+   waves (z 1–3 in hero-slider.css). The old slides keep their own design untouched.
    ========================================================================== */
-#section-hero-videos.hvs {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
+#section-hero.hero-unified .hvs__slide {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
   display: flex;
   align-items: center;
-  min-height: clamp(600px, 94vh, 920px);
-  padding: calc(var(--hm-header) + clamp(28px, 6vh, 64px)) 0 clamp(36px, 6vh, 64px);
+  overflow: hidden;
+  padding: calc(var(--hm-header) + clamp(16px, 4vh, 48px)) 0 clamp(96px, 13vh, 124px);
   color: #fff;
+  text-align: start;
   background:
     radial-gradient(70% 80% at 22% 52%, rgba(0, 119, 255, .30), transparent 62%),
     linear-gradient(158deg, var(--hm-night) 0%, var(--hm-primary) 100%);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .8s ease, visibility 0s linear .8s;
 }
-html[dir="ltr"] #section-hero-videos.hvs {
+html[dir="ltr"] #section-hero.hero-unified .hvs__slide {
   background:
     radial-gradient(70% 80% at 78% 52%, rgba(0, 119, 255, .30), transparent 62%),
     linear-gradient(202deg, var(--hm-night) 0%, var(--hm-primary) 100%);
 }
+#section-hero.hero-unified .hvs__slide.is-active {
+  z-index: 5;
+  opacity: 1;
+  visibility: visible;
+  transition: opacity .8s ease;
+}
+/* video → video: the outgoing layer stays opaque underneath while the next one fades in */
+#section-hero.hero-unified .hvs__slide.is-leaving {
+  opacity: 1;
+  visibility: visible;
+  transition: none;
+}
 
-/* ambient backdrop: the active video's cover, heavily blurred, so each slide tints the page */
-.hvs__ambient { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
-.hvs__ambient-img {
+/* ambient backdrop: the slide's own cover, heavily blurred */
+.hvs__ambient {
   position: absolute;
   inset: -60px;
+  z-index: -1;
   background-position: center;
   background-size: cover;
   filter: blur(70px) saturate(1.25);
-  opacity: 0;
-  transition: opacity 1.2s ease;
+  opacity: .34;
+  pointer-events: none;
 }
-.hvs__ambient-img.is-active { opacity: .34; }
-.hvs__ambient::after {
+.hvs__slide::before {
   content: "";
   position: absolute;
   inset: 0;
+  z-index: -1;
   background: linear-gradient(180deg, rgba(11, 22, 51, .55) 0%, rgba(11, 22, 51, .15) 45%, rgba(11, 22, 51, .7) 100%);
+  pointer-events: none;
 }
 
 .hvs__container { position: relative; width: 100%; }
-
-/* slides are stacked in one grid cell: the section takes the tallest slide's height */
-.hvs__track { display: grid; }
-.hvs__slide {
-  grid-area: 1 / 1;
+.hvs__grid {
   display: grid;
   grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
   align-items: center;
   gap: clamp(28px, 4.5vw, 72px);
-  opacity: 0;
-  visibility: hidden;
-  transition: opacity .7s ease, visibility 0s linear .7s;
-}
-.hvs__slide.is-active {
-  opacity: 1;
-  visibility: visible;
-  transition: opacity .7s ease;
 }
 
 /* ---- text column (first in DOM → right side in RTL) ---- */
@@ -85,22 +92,22 @@ html[dir="ltr"] #section-hero-videos.hvs {
   transition: opacity .55s var(--hm-ease), transform .7s var(--hm-ease);
 }
 .hvs__slide.is-active .hvs__content > * { opacity: 1; transform: none; }
-.hvs__slide.is-active .hvs__content > :nth-child(1) { transition-delay: .12s; }
-.hvs__slide.is-active .hvs__content > :nth-child(2) { transition-delay: .22s; }
-.hvs__slide.is-active .hvs__content > :nth-child(3) { transition-delay: .32s; }
-.hvs__slide.is-active .hvs__content > :nth-child(4) { transition-delay: .42s; }
+.hvs__slide.is-active .hvs__content > :nth-child(1) { transition-delay: .15s; }
+.hvs__slide.is-active .hvs__content > :nth-child(2) { transition-delay: .25s; }
+.hvs__slide.is-active .hvs__content > :nth-child(3) { transition-delay: .35s; }
+.hvs__slide.is-active .hvs__content > :nth-child(4) { transition-delay: .45s; }
 
-#section-hero-videos .hvs__title {
+#section-hero .hvs__title {
   margin: 0 0 14px;
   color: #fff;
-  font-size: clamp(1.85rem, 3.3vw, 3.05rem);
+  font-size: clamp(1.75rem, 3.1vw, 2.9rem);
   font-weight: 800;
-  line-height: 1.28;
+  line-height: 1.3;
   letter-spacing: normal;
   text-transform: none;
   text-wrap: balance;
 }
-.hvs__subtitle {
+#section-hero .hvs__subtitle {
   margin: 0 0 16px;
   padding-inline-start: 14px;
   border-inline-start: 3px solid var(--hm-accent);
@@ -109,14 +116,14 @@ html[dir="ltr"] #section-hero-videos.hvs {
   font-weight: 700;
   line-height: 1.6;
 }
-.hvs__desc {
+#section-hero .hvs__desc {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 4;
   overflow: hidden;
   max-width: 46ch;
   margin: 0;
-  color: rgba(255, 255, 255, .8);
+  color: rgba(255, 255, 255, .82);
   font-size: 1rem;
   line-height: 1.95;
 }
@@ -179,8 +186,8 @@ html[dir="ltr"] #section-hero-videos.hvs {
 .hvs-btn--ghost:hover,
 .de_light a.hvs-btn--ghost:hover { border-color: #fff; background: rgba(255, 255, 255, .14); color: #fff; }
 
-#section-hero-videos button:focus-visible,
-#section-hero-videos a:focus-visible {
+#section-hero.hero-unified button:focus-visible,
+#section-hero.hero-unified a:focus-visible {
   outline: 3px solid var(--hm-accent-soft);
   outline-offset: 3px;
 }
@@ -188,7 +195,6 @@ html[dir="ltr"] #section-hero-videos.hvs {
 /* ---- video column: glass frame ---- */
 .hvs__media { position: relative; }
 .hvs__media::before {
-  /* soft accent glow behind the frame */
   content: "";
   position: absolute;
   inset: 12% 6% -6%;
@@ -321,41 +327,58 @@ html[dir="ltr"] #section-hero-videos.hvs {
 .hvs__slide.is-loading .hvs__spinner { opacity: 1; }
 @keyframes hvsSpin { to { transform: rotate(360deg); } }
 
-/* ---- navigation ---- */
-.hvs__nav {
+/* ---- one navigation for every slide (videos + the original slides) ---- */
+#section-hero .hero-nav {
+  position: absolute;
+  bottom: clamp(20px, 4.5vh, 40px);
+  left: 50%;
+  z-index: 6;
   display: flex;
   align-items: center;
-  gap: 14px;
-  margin-top: clamp(26px, 4.5vh, 44px);
+  gap: 12px;
+  max-width: calc(100% - 32px);
+  transform: translateX(-50%);
 }
-.hvs__arrow {
+.hero-nav__arrow {
   display: inline-flex;
+  flex: 0 0 auto;
   align-items: center;
   justify-content: center;
   width: 46px;
   height: 46px;
   padding: 0;
-  border: 1px solid rgba(255, 255, 255, .3);
+  border: 1px solid rgba(255, 255, 255, .38);
   border-radius: 50%;
-  background: transparent;
+  background: rgba(6, 12, 31, .25);
   color: #fff;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
   cursor: pointer;
   transition: background-color .25s ease, color .25s ease, border-color .25s ease;
 }
-.hvs__arrow:hover { border-color: #fff; background: #fff; color: var(--hm-primary); }
-.hvs__arrow .dm-svg { width: 20px; height: 20px; }
-.hvs__dots { display: flex; align-items: center; gap: 6px; }
-.hvs__dot {
+.hero-nav__arrow:hover { border-color: #fff; background: #fff; color: var(--hm-primary); }
+.hero-nav__arrow .dm-svg { width: 20px; height: 20px; }
+.hero-nav__dots {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.hero-nav__dot {
   position: relative;
-  width: 42px;
+  flex: 0 1 34px;
+  min-width: 12px;
   height: 32px;
   padding: 0;
   border: 0;
   background: transparent;
   cursor: pointer;
 }
-.hvs__dot::before,
-.hvs__dot-fill {
+/* small gap between the video group and the original slides */
+.hero-nav__dot.is-group-start { margin-inline-start: 10px; }
+.hero-nav__dot::before,
+.hero-nav__fill {
   content: "";
   position: absolute;
   inset-inline: 0;
@@ -364,49 +387,74 @@ html[dir="ltr"] #section-hero-videos.hvs {
   margin-top: -2px;
   border-radius: 4px;
 }
-.hvs__dot::before { background: rgba(255, 255, 255, .26); transition: background-color .25s ease; }
-.hvs__dot:hover::before { background: rgba(255, 255, 255, .5); }
-.hvs__dot-fill {
+.hero-nav__dot::before { background: rgba(255, 255, 255, .32); transition: background-color .25s ease; }
+.hero-nav__dot.is-video::before { background: rgba(156, 200, 255, .45); }
+.hero-nav__dot:hover::before { background: rgba(255, 255, 255, .6); }
+.hero-nav__fill {
   background: #fff;
   transform: scaleX(0);
   transform-origin: right center;
 }
-html[dir="ltr"] .hvs__dot-fill { transform-origin: left center; }
-.hvs__dot.is-active .hvs__dot-fill { animation: hvsFill var(--hvs-interval, 8000ms) linear forwards; }
-.hvs.is-paused .hvs__dot.is-active .hvs__dot-fill { animation-play-state: paused; }
-.hvs.is-engaged .hvs__dot.is-active .hvs__dot-fill { animation: none; transform: scaleX(1); }
-@keyframes hvsFill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+html[dir="ltr"] .hero-nav__fill { transform-origin: left center; }
+.hero-nav__dot.is-active .hero-nav__fill { animation: heroFill var(--hero-interval, 6000ms) linear forwards; }
+#section-hero.is-paused .hero-nav__dot.is-active .hero-nav__fill { animation-play-state: paused; }
+#section-hero.is-engaged .hero-nav__dot.is-active .hero-nav__fill { animation: none; transform: scaleX(1); }
+@keyframes heroFill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 
 /* ---- responsive ---- */
 @media (max-width: 1199px) {
-  .hvs__slide { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
+  .hvs__grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
 }
 @media (max-width: 991px) {
-  #section-hero-videos.hvs {
-    min-height: 0;
-    padding: calc(var(--hm-header) + 22px) 0 40px;
+  #section-hero.hero-unified .hvs__slide {
+    align-items: flex-start;
+    padding: calc(var(--hm-header) + 16px) 0 84px;
   }
-  .hvs__slide {
+  .hvs__grid {
     grid-template-columns: minmax(0, 1fr);
-    gap: 26px;
-    align-items: start;
+    gap: 20px;
   }
   /* phones/tablets: the video first, then its story and the buttons */
   .hvs__media { order: -1; }
-  .hvs__desc { max-width: none; -webkit-line-clamp: 3; }
-  .hvs__actions { margin-top: 22px; }
-  .hvs__nav { justify-content: center; }
+  #section-hero .hvs__desc { max-width: none; -webkit-line-clamp: 3; }
+  .hvs__actions { margin-top: 20px; }
+  #section-hero .hero-nav { gap: 8px; }
+  .hero-nav__arrow { width: 42px; height: 42px; }
 }
 @media (max-width: 575px) {
   .hvs__frame { padding: 7px; border-radius: 22px; }
   .hvs__screen { border-radius: 16px; }
-  .hvs__bigplay { width: 68px; height: 68px; margin: -34px 0 0 -34px; }
+  .hvs__bigplay { width: 66px; height: 66px; margin: -33px 0 0 -33px; }
   .hvs__bigplay .dm-svg { width: 24px; height: 24px; }
+  #section-hero .hvs__title { margin-bottom: 10px; font-size: 1.55rem; }
+  #section-hero .hvs__subtitle { margin-bottom: 10px; font-size: .95rem; }
+  #section-hero .hvs__desc { font-size: .93rem; line-height: 1.8; }
   .hvs__actions { gap: 10px; }
-  .hvs-btn { flex: 1 1 auto; min-height: 50px; padding: 0 16px; font-size: .92rem; }
+  .hvs-btn { flex: 1 1 auto; min-height: 48px; padding: 0 16px; font-size: .92rem; }
   .hvs-btn--play { padding-inline-start: 6px; }
-  .hvs-btn__icon { width: 36px; height: 36px; }
-  .hvs__dot { width: 30px; }
+  .hvs-btn__icon { width: 34px; height: 34px; }
+  .hero-nav__dot { flex-basis: 22px; min-width: 8px; }
+  .hero-nav__dots { gap: 4px; }
+  .hero-nav__dot.is-group-start { margin-inline-start: 6px; }
+}
+/* ≤993px the theme turns the header into an in-flow bar (default.js → header.header-mobile):
+   the hero (same 100vh as before) then starts under the header, so its last 80px are below the
+   fold. Drop the overlay-header padding and keep the content + navigation inside the first screen. */
+@media (max-width: 993px) {
+  #section-hero.hero-unified .hvs__slide {
+    padding-top: clamp(16px, 5vh, 48px);
+    padding-bottom: calc(var(--hm-header) + 76px);
+  }
+  #section-hero .hero-nav { bottom: calc(var(--hm-header) + 14px); }
+}
+
+/* short screens (landscape phones, small laptops): keep everything inside the hero */
+@media (max-height: 720px) {
+  #section-hero .hvs__desc { -webkit-line-clamp: 2; }
+  .hvs__actions { margin-top: 16px; }
+}
+@media (max-height: 620px) and (max-width: 991px) {
+  #section-hero .hvs__desc { display: none; }
 }
 
 /* ==========================================================================
@@ -653,16 +701,15 @@ html[dir="ltr"] .hvs__dot-fill { transform-origin: left center; }
    Reduced motion
    ========================================================================== */
 @media (prefers-reduced-motion: reduce) {
-  .hvs__slide,
-  .hvs__slide.is-active,
-  .hvs__ambient-img,
+  #section-hero.hero-unified .hvs__slide,
+  #section-hero.hero-unified .hvs__slide.is-active,
   .hvs__content > *,
   .hvs__frame,
   .hvs__poster { transition-duration: .01ms !important; transition-delay: 0s !important; }
   .hvs__content > *,
   .hvs__frame,
   .hvs__poster { transform: none !important; }
-  .hvs__dot.is-active .hvs__dot-fill { animation: none; transform: scaleX(1); }
+  .hero-nav__dot.is-active .hero-nav__fill { animation: none; transform: scaleX(1); }
   .pod-card,
   .pod-card__media img,
   .pod-card__play { transition: none; }

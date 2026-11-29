@@ -8,17 +8,29 @@
 @endsection
 
 @section('content')
-{{-- سلايدر فيديوهات المحتوى الرقمي: يظهر قبل السلايدر الحالي فقط عند وجود فيديوهات محددة له --}}
-@include('frontend.home.partials.hero-video-slider')
 <!-- parallax section -->
 {{-- النصوص متموضعة مطلقاً فوق الصور/الموجات (hero-slider.css) حتى لا تدخل
      تدفق التخطيط ولا تتعارض مع الخطوط المتحركة. --}}
-<section id="section-hero" class="full-height jarallax text-light hero-crossfade">
+{{-- سلايدر واحد موحّد: عند وجود فيديوهات مختارة (show_in_hero_slider) تُضاف شرائحها داخل نفس القسم
+     وتبدأ الدورة بها ثم الشرائح القديمة كما هي (home-media.js)؛ بدونها يعمل السلايدر القديم وحده كالمعتاد. --}}
+@php
+    $heroUnified = ($hero_videos ?? collect())->isNotEmpty();
+@endphp
+<section id="section-hero" class="full-height jarallax text-light hero-crossfade{{ $heroUnified ? ' hero-unified' : '' }}"
+    @if($heroUnified)
+    aria-roledescription="carousel" aria-label="@lang('site.hero_videos_label')"
+    data-mode="{{ $hero_video_mode ?? 'click' }}"
+    data-source-base="{{ url(app()->getLocale() . '/digital-media') }}"
+    data-label-play="@lang('site.play_video')"
+    data-label-pause="@lang('site.pause_video')"
+    data-label-unmute="@lang('site.unmute')"
+    data-label-mute="@lang('site.mute')"
+    @endif>
     {{-- canvas واحد مشترك للموجات المتحركة على كامل السلايدر --}}
     <canvas class="waves" data-speed="5" data-wave-width="150%" data-animation="SineInOut"></canvas>
     @foreach($slides as $item)
-    <img src="{{ url('uploads/sliders/'.$item->image) }}" class="jarallax-img{{ $loop->first ? ' is-active' : '' }}" alt="" data-index="{{ $loop->index }}">
-    <div class="text-center hero-text-slide{{ $loop->first ? ' is-active' : '' }}" data-index="{{ $loop->index }}">
+    <img src="{{ url('uploads/sliders/'.$item->image) }}" class="jarallax-img{{ $loop->first && !$heroUnified ? ' is-active' : '' }}" alt="" data-index="{{ $loop->index }}">
+    <div class="text-center hero-text-slide{{ $loop->first && !$heroUnified ? ' is-active' : '' }}" data-index="{{ $loop->index }}">
         <div class="container">
             <div class="row">
                 <div class="col-md-12">
@@ -32,6 +44,9 @@
         </div>
     </div>
     @endforeach
+    @if($heroUnified)
+        @include('frontend.home.partials.hero-video-slides')
+    @endif
 </section>
 <!-- section close -->
 <section id="section-about" data-bgimage="url({{ asset('assets/front/images/bg/1.png') }}) top left no-repeat">

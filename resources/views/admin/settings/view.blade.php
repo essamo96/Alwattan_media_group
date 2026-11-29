@@ -218,7 +218,9 @@
                 <div class="row mb-5">
                     <label class="col-md-3 col-form-label">تشغيل فيديوهات سلايدر الواجهة</label>
                     <div class="col-md-6">
-                        @php($heroMode = $info->heroVideoMode())
+                        @php
+                            $heroMode = $info->heroVideoMode();
+                        @endphp
                         <div class="form-check form-check-custom form-check-solid mb-3">
                             <input class="form-check-input" type="radio" name="hero_video_mode" value="click" id="hero_mode_click" {{ $heroMode === 'click' ? 'checked' : '' }}>
                             <label class="form-check-label" for="hero_mode_click">التشغيل فقط عند الضغط على زر "تشغيل الفيديو" (موصى به — أخف على الصفحة وباقة الزائر)</label>
