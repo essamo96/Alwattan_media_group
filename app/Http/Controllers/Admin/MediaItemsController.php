@@ -362,6 +362,17 @@ class MediaItemsController extends AdminController
             }
         }
 
+        // No cover image: take one frame from the uploaded video so the slider is not blank.
+        $chosenThumb = array_key_exists('thumbnail', $data) ? $data['thumbnail'] : ($existing->thumbnail ?? null);
+        $mediaType = $data['media_type'] ?? ($existing->media_type ?? null);
+        $rawForPoster = $data['raw_file_path'] ?? ($existing->raw_file_path ?? null);
+        if ($mediaType === 'video' && empty($chosenThumb) && !$request->boolean('thumbnail_remove') && $rawForPoster) {
+            $poster = ProcessEncryptedMediaJob::posterFromRaw($rawForPoster);
+            if ($poster) {
+                $data['thumbnail'] = $poster;
+            }
+        }
+
         $tagIds = array_values(array_filter(array_map('intval', (array) $request->get('tags', []))));
 
         return [$data, $tagIds];

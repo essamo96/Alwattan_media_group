@@ -410,6 +410,55 @@ class ProcessEncryptedMediaJob implements ShouldQueue
         return (int) round((float) $out);
     }
 
+    /**
+     * Grab one JPEG frame from a private raw video when the admin did not upload a cover.
+     * Returns a public-relative path, or null if FFmpeg cannot read the file.
+     */
+    public static function posterFromRaw(?string $relative, float $atSeconds = 1.0): ?string
+    {
+        if ($relative === null || trim($relative) === '' || self::environmentProblem()) {
+            return null;
+        }
+
+        $source = Storage::disk('private')->path($relative);
+        if (!is_file($source)) {
+            return null;
+        }
+
+        $folder = public_path('uploads/digital_media');
+        if (!is_dir($folder) && !mkdir($folder, 0755, true) && !is_dir($folder)) {
+            return null;
+        }
+
+        $name = 'poster_' . time() . '_' . bin2hex(random_bytes(3)) . '.jpg';
+        $dest = $folder . DIRECTORY_SEPARATOR . $name;
+
+        try {
+            $ffmpeg = self::resolveBinary((string) config('digital_media.ffmpeg_bin', 'ffmpeg'), 'ffmpeg');
+        } catch (Throwable $e) {
+            return null;
+        }
+
+        $command = [
+            $ffmpeg, '-y',
+            '-ss', (string) max(0, $atSeconds),
+            '-i', str_replace('\\', '/', $source),
+            '-frames:v', '1',
+            '-q:v', '3',
+            str_replace('\\', '/', $dest),
+        ];
+
+        [$code] = (new self(0))->runProcess($command);
+        if ($code !== 0 || !is_file($dest) || filesize($dest) < 100) {
+            if (is_file($dest)) {
+                @unlink($dest);
+            }
+            return null;
+        }
+
+        return 'uploads/digital_media/' . $name;
+    }
+
     /** True only if the function exists and is not listed in disable_functions. */
     public static function functionUsable(string $function): bool
     {

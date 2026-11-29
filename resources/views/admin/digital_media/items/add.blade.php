@@ -114,10 +114,11 @@
                         'label' => 'الصورة المصغّرة / الغلاف',
                         'value' => old('thumbnail_existing'),
                         'fallbackFolder' => 'uploads/digital_media',
-                        'help' => 'ارفع صورة الغلاف من جهازك أو اخترها من مدير الملفات (JPG / PNG / WEBP / GIF — حتى 5MB). تظهر على بطاقة المقطع وفي المشغّل.',
-                        'lfm' => true,
+                        'help' => 'ارفع صورة، أو اختر لقطة من الفيديو نفسه أسفل هذا الحقل. إن تُرك فارغاً تُؤخذ لقطة تلقائياً من الفيديو عند الحفظ.',
+                        'lfm' => false,
                         'sizeClass' => 'w-150px h-150px',
                     ])
+                    @include('admin.digital_media.items.partials.video-frame-picker')
                 </div>
 
                 <div class="tab-pane fade" id="tab_meta">
