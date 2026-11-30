@@ -581,6 +581,8 @@ class ProcessEncryptedMediaJob implements ShouldQueue
      */
     private function runProcess(array $command): array
     {
+        $command = self::politeCommand($command);
+
         if (self::functionUsable('proc_open')) {
             $logFile = storage_path('logs/ffmpeg-' . uniqid('hls_', true) . '.log');
             File::ensureDirectoryExists(dirname($logFile));
@@ -618,5 +620,40 @@ class ProcessEncryptedMediaJob implements ShouldQueue
         }
 
         throw new \RuntimeException('تعذّر تشغيل FFmpeg: proc_open و exec معطّلتان على هذا السيرفر.');
+    }
+
+    /**
+     * Keep a conversion from taking the whole server: FFmpeg gets a thread cap
+     * (digital_media.ffmpeg_threads) and, on Linux, the lowest CPU priority, so uploads and
+     * page requests running at the same time stay responsive.
+     *
+     * @param  list<string>  $command
+     * @return list<string>
+     */
+    private static function politeCommand(array $command): array
+    {
+        if (!$command || !str_contains(strtolower(basename((string) $command[0])), 'ffmpeg')) {
+            return $command;
+        }
+
+        $threads = (int) config('digital_media.ffmpeg_threads', 2);
+        if ($threads > 0 && count($command) > 2) {
+            $t = (string) $threads;
+            $binary = array_shift($command);
+            $output = array_pop($command);
+            // global (filters) + input (decoding) + output (encoding: applies to every encoder)
+            $command = array_merge([$binary, '-filter_threads', $t, '-threads', $t], $command, ['-threads', $t, $output]);
+        }
+
+        if (PHP_OS_FAMILY !== 'Windows') {
+            foreach (['/usr/bin/nice', '/bin/nice'] as $nice) {
+                if (@is_file($nice) && @is_executable($nice)) {
+                    array_unshift($command, $nice, '-n', '15');
+                    break;
+                }
+            }
+        }
+
+        return $command;
     }
 }

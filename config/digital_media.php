@@ -9,6 +9,11 @@ return [
     'ffmpeg_bin' => env('FFMPEG_BIN', 'ffmpeg'),
     'ffprobe_bin' => env('FFPROBE_BIN', 'ffprobe'),
 
+    // CPU threads FFmpeg may use while preparing a video (0 = all cores). On shared hosting a
+    // video conversion using every core starves the web server: uploads and pages get their
+    // connection reset. FFmpeg also runs at low priority (nice) on Linux.
+    'ffmpeg_threads' => (int) env('FFMPEG_THREADS', 2),
+
     /*
     |--------------------------------------------------------------------------
     | HLS segmentation

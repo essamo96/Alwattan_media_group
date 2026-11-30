@@ -213,12 +213,18 @@
         query: { _token: $('meta[name="csrf-token"]').attr('content') },
         fileType: {!! json_encode(config('digital_media.allowed_extensions')) !!},
         chunkSize: 2 * 1024 * 1024,
-        simultaneousUploads: 3,
+        // 2 parallel chunks: fast enough, and fewer simultaneous PHP processes on shared hosting
+        // (too many at once is what makes the host reset connections: ERR_HTTP2_PROTOCOL_ERROR)
+        simultaneousUploads: 2,
         // No GET "does this chunk exist?" probes: the upload route is POST-only, and the
         // package's chunk naming is internal. Resume relies on the client's chunk state + retries.
         testChunks: false,
-        maxChunkRetries: 5,
-        chunkRetryInterval: 3000,
+        // A chunk that finally fails makes Resumable drop EVERY uploaded chunk (the whole file
+        // restarts from zero), so ride out a busy server / dropped connection for ~5 minutes
+        // instead of giving up after a few seconds.
+        maxChunkRetries: 75,
+        chunkRetryInterval: 4000,
+        xhrTimeout: 120000,
         // stop immediately on validation/auth errors instead of retrying them
         permanentErrors: [400, 403, 404, 413, 415, 419, 422, 500, 501],
         throttleProgressCallbacks: 1,
@@ -253,10 +259,22 @@
         r.upload();
     });
 
+    var retryAt = null; // progress when a retry started; cleared once real progress resumes
     r.on('fileProgress', function (file) {
         var pct = Math.floor(file.progress() * 100);
         $('#upload-progress-bar').css('width', pct + '%').attr('aria-valuenow', pct);
         $('#upload-progress-text').text(pct + '%');
+        if (retryAt !== null && file.progress() > retryAt + 0.005) {
+            retryAt = null;
+            $('#upload-status').removeClass('text-warning').text('');
+        }
+    });
+
+    // a chunk is being re-sent (server busy / connection dropped): say so, the upload is not stuck
+    r.on('fileRetry', function (file) {
+        retryAt = file.progress();
+        $('#upload-status').removeClass('text-success text-danger').addClass('text-warning')
+            .text('الاتصال بالخادم متقطّع — تتم إعادة المحاولة تلقائياً، لا تغلق الصفحة…');
     });
 
     r.on('fileSuccess', function (file, message) {
