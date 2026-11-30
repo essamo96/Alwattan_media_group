@@ -77,8 +77,8 @@
             @endforelse
         </div>
 
-        <div class="mt-5 d-flex justify-content-center">
-            {{ $items->withQueryString()->links() }}
+        <div class="mt-5">
+            {{ $items->withQueryString()->onEachSide(1)->links('frontend.digital_media.partials.pagination') }}
         </div>
     </div>
 </section>
