@@ -123,7 +123,7 @@ class MediaOptimizer
             }
             return [
                 'ok' => false,
-                'message' => 'تعذّر التجهيز، والفيديو ما زال يعمل بنسخته الحالية: ' . mb_substr($e->getMessage(), 0, 400),
+                'message' => 'تعذّر التجهيز، والفيديو ما زال يعمل بنسخته الحالية: ' . mb_substr($e->getMessage(), 0, 1200),
                 'before' => $before,
                 'after' => self::describe($item),
             ];

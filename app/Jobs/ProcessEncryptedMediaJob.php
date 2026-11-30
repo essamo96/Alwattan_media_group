@@ -195,8 +195,24 @@ class ProcessEncryptedMediaJob implements ShouldQueue
 
             [$exitCode, $output] = $this->runProcess($command);
 
+            if (($exitCode !== 0 || !is_file($disk->path($playlistRelative))) && (int) config('digital_media.ffmpeg_threads', 2) !== 1) {
+                // Shared hosting (CloudLinux/LVE) caps threads/processes per account: several libx264
+                // encoders at once can fail to start. One more try on a single thread (-y overwrites
+                // whatever the first attempt left).
+                Log::warning('ProcessEncryptedMediaJob: FFmpeg failed, retrying on one thread', [
+                    'id' => $item->id,
+                    'exit' => $exitCode,
+                    'error' => self::ffmpegErrorSummary($output),
+                ]);
+                [$exitCode, $output] = $this->runProcess($command, 1);
+            }
+
             if ($exitCode !== 0 || !is_file($disk->path($playlistRelative))) {
-                throw new \RuntimeException('فشل FFmpeg في تجهيز الفيديو: ' . mb_substr($output, -1500));
+                $log = self::keepFailureLog($item->id, $command, $exitCode, $output);
+                throw new \RuntimeException(
+                    'فشل FFmpeg في تجهيز الفيديو (رمز الخروج ' . $exitCode . '): ' . self::ffmpegErrorSummary($output)
+                    . ($log ? ' — السجل الكامل: storage/logs/' . basename($log) : '')
+                );
             }
 
             // the key URI is resolved per request by StreamMediaController (signed, short-lived)
@@ -472,6 +488,47 @@ class ProcessEncryptedMediaJob implements ShouldQueue
         return 'uploads/digital_media/' . $name;
     }
 
+    /**
+     * The lines that explain an FFmpeg failure. Its output starts with the banner, build
+     * configuration and the input's metadata; the reason is a few lines near the end, so a plain
+     * head/tail cut shows the admin metadata instead of the error.
+     */
+    public static function ffmpegErrorSummary(string $output): string
+    {
+        $lines = array_values(array_filter(
+            array_map('trim', preg_split('/[\r\n]+/', $output) ?: []),
+            fn ($l) => $l !== ''
+        ));
+
+        $hits = array_values(array_unique(array_filter($lines, fn ($l) =>
+            preg_match('/error|invalid|unable|fail|cannot|could not|not found|unknown|unrecognized|no such|denied|killed|memory|resource temporarily|not supported|incorrect|too many|abort|exceed/i', $l)
+            && !preg_match('/^(configuration:|built with|lib[a-z]+\s+\d)/i', $l)
+        )));
+
+        $picked = $hits ? array_slice($hits, -6) : array_slice($lines, -5);
+        if (!$picked) {
+            return 'لم يُرجع FFmpeg أي رسالة (قد تكون الاستضافة أوقفت العملية).';
+        }
+
+        $text = implode(' | ', $picked);
+        return mb_strlen($text) > 700 ? '…' . mb_substr($text, -700) : $text;
+    }
+
+    /** Full FFmpeg output of a failed build, kept for diagnosis (one file per item, latest only). */
+    private static function keepFailureLog(int $id, array $command, int $exitCode, string $output): ?string
+    {
+        try {
+            foreach (glob(storage_path('logs/ffmpeg-failed-' . $id . '-*.log')) ?: [] as $old) {
+                @unlink($old);
+            }
+            $path = storage_path('logs/ffmpeg-failed-' . $id . '-' . date('Ymd-His') . '.log');
+            File::put($path, 'exit code: ' . $exitCode . "\ncommand: " . implode(' ', $command) . "\n\n" . $output . "\n");
+            return $path;
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
     /** True only if the function exists and is not listed in disable_functions. */
     public static function functionUsable(string $function): bool
     {
@@ -579,9 +636,9 @@ class ProcessEncryptedMediaJob implements ShouldQueue
      * @param  list<string>  $command
      * @return array{0:int,1:string}
      */
-    private function runProcess(array $command): array
+    private function runProcess(array $command, ?int $threads = null): array
     {
-        $command = self::politeCommand($command);
+        $command = self::politeCommand($command, $threads);
 
         if (self::functionUsable('proc_open')) {
             $logFile = storage_path('logs/ffmpeg-' . uniqid('hls_', true) . '.log');
@@ -630,13 +687,13 @@ class ProcessEncryptedMediaJob implements ShouldQueue
      * @param  list<string>  $command
      * @return list<string>
      */
-    private static function politeCommand(array $command): array
+    private static function politeCommand(array $command, ?int $threads = null): array
     {
         if (!$command || !str_contains(strtolower(basename((string) $command[0])), 'ffmpeg')) {
             return $command;
         }
 
-        $threads = (int) config('digital_media.ffmpeg_threads', 2);
+        $threads = $threads ?? (int) config('digital_media.ffmpeg_threads', 2);
         if ($threads > 0 && count($command) > 2) {
             $t = (string) $threads;
             $binary = array_shift($command);
