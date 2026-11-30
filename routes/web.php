@@ -373,6 +373,7 @@ Route::group(['namespace' => 'Admin', 'prefix' => 'admin', 'middleware' => ['web
     Route::post('digital-media/items/add', ['as' => 'digital_media.items.add', 'middleware' => ['permission:admin.digital_media_items.add'], 'uses' => 'MediaItemsController@postAdd']);
     Route::get('digital-media/items/edit/{id}', ['as' => 'digital_media.items.edit', 'middleware' => ['permission:admin.digital_media_items.edit'], 'uses' => 'MediaItemsController@getEdit']);
     Route::post('digital-media/items/edit/{id}', ['as' => 'digital_media.items.edit', 'middleware' => ['permission:admin.digital_media_items.edit'], 'uses' => 'MediaItemsController@postEdit']);
+    Route::post('digital-media/items/optimize/{id}', ['as' => 'digital_media.items.optimize', 'middleware' => ['permission:admin.digital_media_items.edit'], 'uses' => 'MediaItemsController@postOptimize']);
     Route::post('digital-media/items/delete', ['as' => 'digital_media.items.delete', 'middleware' => ['permission:admin.digital_media_items.delete'], 'uses' => 'MediaItemsController@postDelete']);
     Route::post('digital-media/items/sort', ['as' => 'digital_media.items.sort', 'middleware' => ['permission:admin.digital_media_items.sort|admin.digital_media_items.edit'], 'uses' => 'MediaItemsController@postSort']);
     Route::post('digital-media/upload', ['as' => 'digital_media.upload', 'middleware' => ['permission:admin.digital_media_items.add|admin.digital_media_items.edit'], 'uses' => 'MediaChunkUploadController@upload']);

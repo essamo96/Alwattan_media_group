@@ -39,3 +39,6 @@ public/assets/admin/تسجيلات_الدورة_2026-08-07_22-54.xls
 
 # temporary local test pages (never deployed)
 /public/hm_*.html
+
+# local safety backups of media before re-processing (never committed)
+/storage/app/private/backups/

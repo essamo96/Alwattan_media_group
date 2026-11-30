@@ -6,8 +6,10 @@ use App\Jobs\ProcessEncryptedMediaJob;
 use App\Models\MediaCategory;
 use App\Models\MediaItem;
 use App\Models\Tag;
+use App\Support\MediaOptimizer;
 use App\Support\MediaPlayback;
 use App\Support\MediaUpload;
+use App\Support\ResponsiveImage;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
@@ -33,6 +35,11 @@ class MediaItemsController extends AdminController
     public function getIndex()
     {
         parent::$data['categories'] = (new MediaCategory())->getAllActive();
+        // videos still in the old (slow-start) format: offered for one-click preparation
+        parent::$data['optimize_pending'] = MediaOptimizer::pending()->map(fn ($item) => [
+            'id' => Crypt::encrypt($item->id),
+            'title' => $item->title_ar,
+        ])->values();
         return view('admin.digital_media.items.view', parent::$data);
     }
 
@@ -148,6 +155,7 @@ class MediaItemsController extends AdminController
             $item->update(['status' => 'published']);
         }
 
+        $this->warmPoster($item);
         $this->flashSaved($request, self::INSERT_SUCCESS_MESSAGE, $processingError ?? $this->externalLinkProblem($item));
         return redirect(route('digital_media.items.view'));
     }
@@ -172,6 +180,8 @@ class MediaItemsController extends AdminController
         parent::$data['tags'] = Tag::orderBy('name_ar')->get();
         parent::$data['selected_tags'] = $info->tags->pluck('id')->all();
         $this->shareFormFlags();
+        parent::$data['needs_optimizing'] = MediaOptimizer::needsOptimizing($info);
+        parent::$data['media_state'] = $info->source_type === 'upload' ? MediaOptimizer::describe($info) : null;
         return view('admin.digital_media.items.edit', parent::$data);
     }
 
@@ -230,6 +240,7 @@ class MediaItemsController extends AdminController
             $info->update(['status' => 'published']);
         }
 
+        $this->warmPoster($info);
         $this->flashSaved($request, self::UPDATE_SUCCESS, $processingError ?? $this->externalLinkProblem($info));
         return redirect(route('digital_media.items.view'));
     }
@@ -254,6 +265,33 @@ class MediaItemsController extends AdminController
         }
 
         return response()->json(['status' => 'error', 'message' => self::EXECUTION_ERROR]);
+    }
+
+    /**
+     * "تجهيز للتشغيل السريع": re-process one uploaded video into the fast-start format (AJAX, one
+     * item per request so long videos never hit a single huge request).
+     */
+    public function postOptimize(Request $request, $id)
+    {
+        try {
+            $id = Crypt::decrypt($id);
+        } catch (DecryptException $e) {
+            return response()->json(['status' => 'error', 'message' => self::NOT_FOUND], 404);
+        }
+
+        $item = MediaItem::find($id);
+        if (!$item || $item->source_type !== 'upload') {
+            return response()->json(['status' => 'error', 'message' => self::NOT_FOUND], 404);
+        }
+
+        $result = MediaOptimizer::optimize($item);
+
+        return response()->json([
+            'status' => $result['ok'] ? 'success' : 'error',
+            'message' => $result['message'],
+            'before' => $result['before'],
+            'after' => $result['after'],
+        ]);
     }
 
     public function postSort(Request $request)
@@ -300,6 +338,15 @@ class MediaItemsController extends AdminController
     /**
      * @return array{0: array, 1: array}|\Illuminate\Http\RedirectResponse
      */
+    /** Light WebP posters generated now, so the first visitor never waits for them. */
+    private function warmPoster(MediaItem $item): void
+    {
+        $item->refresh();
+        if ($item->thumbnail) {
+            ResponsiveImage::set($item->thumbnail);
+        }
+    }
+
     private function validatedPayload(Request $request, ?string $encryptedId = null, ?MediaItem $existing = null)
     {
         $data = $request->only([

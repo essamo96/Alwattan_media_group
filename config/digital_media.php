@@ -26,6 +26,8 @@ return [
     | allows. Qualities above the source size are skipped (never upscaled).
     */
     'hls_renditions' => [
+        144 => 200,   // very weak connections (~300–500 kbps, 2G/EDGE, poor signal): keeps playing
+        240 => 400,   // weak connections (3G, crowded networks)
         360 => 900,
         720 => 2800,
     ],

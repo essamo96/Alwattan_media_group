@@ -46,7 +46,9 @@
     };
     var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     var saveData = !!(navigator.connection && navigator.connection.saveData);
-    var autoplay = root.getAttribute('data-mode') === 'autoplay_muted' && !reduceMotion && !saveData;
+    // weak connection (2G/3G): no muted autoplay previews eating the visitor's bandwidth
+    var weakNetwork = (window.dmNetworkEstimate ? window.dmNetworkEstimate() : 800000) <= 600000;
+    var autoplay = root.getAttribute('data-mode') === 'autoplay_muted' && !reduceMotion && !saveData && !weakNetwork;
 
     var current = 0;
     var timer = null;
@@ -62,6 +64,18 @@
     // ------------------------------------------------------------ sources
     function fetchSource(i, count) {
         var id = mediaId(i);
+        // the page carries a signed source for uploaded videos: no request at all, as long as it
+        // is still comfortably valid (otherwise the endpoint gives a fresh one)
+        var inline = videoSlides[i].getAttribute('data-source');
+        if (inline && !sourceCache[id]) {
+            videoSlides[i].removeAttribute('data-source');
+            try {
+                var data = JSON.parse(inline);
+                if (data && data.url && (!data.expires || data.expires * 1000 - Date.now() > 60000)) {
+                    sourceCache[id] = { data: data, at: Date.now() };
+                }
+            } catch (e) {}
+        }
         var cached = sourceCache[id];
         if (cached && Date.now() - cached.at < SOURCE_TTL) {
             if (count) countView(id);
@@ -334,9 +348,12 @@
                             };
                             st.hls.on(window.Hls.Events.FRAG_BUFFERED, firstChunk);
                         }
-                        st.hls.on(window.Hls.Events.ERROR, function (evt, data) {
-                            if (!st.dead && data && data.fatal) onMediaError(i);
-                        });
+                        var giveUp = function () { if (!st.dead) onMediaError(i); };
+                        if (window.dmHlsRecovery) {
+                            window.dmHlsRecovery(st.hls, giveUp); // retries + in-place recovery first
+                        } else {
+                            st.hls.on(window.Hls.Events.ERROR, function (evt, data) { if (data && data.fatal) giveUp(); });
+                        }
                         st.hls.loadSource(src.url);
                         st.hls.attachMedia(v);
                     } else if (v.canPlayType('application/vnd.apple.mpegurl')) {
@@ -591,7 +608,11 @@
         if (n < 0 || !isVideo(n)) return;
         var slide = videoSlides[n];
         var img = slide.querySelector('.hvs__poster[data-src]');
-        if (img) { img.src = img.getAttribute('data-src'); img.removeAttribute('data-src'); }
+        if (img) {
+            if (img.getAttribute('data-srcset')) { img.srcset = img.getAttribute('data-srcset'); img.removeAttribute('data-srcset'); }
+            img.src = img.getAttribute('data-src');
+            img.removeAttribute('data-src');
+        }
         var amb = slide.querySelector('.hvs__ambient[data-bg]');
         if (amb) {
             amb.style.backgroundImage = 'url("' + amb.getAttribute('data-bg').replace(/"/g, '%22') + '")';
@@ -716,7 +737,7 @@
     // intent preload: when the pointer rests on (or keyboard focus reaches) the play controls,
     // fetch the source and the first chunk so the click plays instantly
     function preloadCurrent() {
-        if (!isVideo(current) || players[current]) return;
+        if (!isVideo(current) || players[current] || saveData) return;
         // (for an embed that cannot be paused this only warms the source: it waits for the click)
 
         mount(current, { preload: true, muted: false }).catch(function () {});

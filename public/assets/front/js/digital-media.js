@@ -155,20 +155,91 @@
      * assumed) and moves up automatically, never above the player's size; modest buffers so
      * the start isn't delayed by downloading far ahead.
      */
+    /**
+     * Starting bandwidth guess (bits/s) from the Network Information API (Chrome, Edge, Android;
+     * Safari/Firefox fall back to a cautious default). Weak / Data-Saver connections start on the
+     * lightest quality instead of waiting for a measurement.
+     */
+    function networkEstimate() {
+        var c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+        if (!c) return 800000;
+        // the connection type caps the guess; the measured downlink (when given) refines it
+        var type = String(c.effectiveType || '');
+        var cap = (type === 'slow-2g' || type === '2g') ? 250000 : (type === '3g' ? 700000 : 6000000);
+        if (c.saveData) cap = Math.min(cap, 300000);
+        var measured = c.downlink ? c.downlink * 1000000 * 0.7 : cap;
+        return Math.max(150000, Math.min(cap, measured));
+    }
+
+    function retryPolicy(ttfb, total, timeouts, errors, maxDelay) {
+        return {
+            default: {
+                maxTimeToFirstByteMs: ttfb,
+                maxLoadTimeMs: total,
+                timeoutRetry: { maxNumRetry: timeouts, retryDelayMs: 0, maxRetryDelayMs: 0 },
+                errorRetry: { maxNumRetry: errors, retryDelayMs: 1000, maxRetryDelayMs: maxDelay, backoff: 'exponential' }
+            }
+        };
+    }
+
     function fastStartHlsConfig() {
+        var estimate = networkEstimate();
+        var weak = estimate <= 600000;
+        // Safari / Firefox don't tell the connection speed: start on the lightest quality (a
+        // ~100 KB chunk) and let the player step up after measuring the first chunk
+        var known = !!(navigator.connection || navigator.mozConnection || navigator.webkitConnection);
         return {
             enableWorker: true,
             lowLatencyMode: false,
             startFragPrefetch: true,
             capLevelToPlayerSize: true,
-            abrEwmaDefaultEstimate: 1000000,
-            maxBufferLength: 20,
-            maxMaxBufferLength: 40,
+            abrEwmaDefaultEstimate: estimate,
+            startLevel: (weak || !known) ? 0 : -1, // weak or unknown connection: the lightest quality right away
+            // good connection: start straight at the quality the estimate allows, instead of a
+            // first chunk in the lightest quality just to measure the bandwidth
+            testBandwidth: estimate < 2000000,
+            abrBandWidthFactor: 0.8,
+            abrBandWidthUpFactor: 0.6,           // move up carefully: fewer stalls on shaky networks
+            maxBufferLength: weak ? 30 : 20,     // weak: keep a bigger cushion once playing
+            maxMaxBufferLength: 60,
             backBufferLength: 30,
+            // a lost or slow request (common on weak mobile networks) is retried with growing
+            // pauses instead of failing the whole video
+            manifestLoadPolicy: retryPolicy(15000, 30000, 3, 4, 8000),
+            playlistLoadPolicy: retryPolicy(15000, 30000, 3, 4, 8000),
+            keyLoadPolicy: retryPolicy(10000, 20000, 3, 4, 8000),
+            fragLoadPolicy: retryPolicy(15000, 60000, 4, 6, 10000),
             xhrSetup: function (xhr) { xhr.withCredentials = true; }
         };
     }
+
+    /**
+     * Keep playing through glitches: a fatal network error reloads (with growing pauses), a decode
+     * error is recovered in place; `giveUp` is called only after those attempts.
+     */
+    function attachHlsRecovery(hls, giveUp) {
+        var networkTries = 0;
+        var mediaTries = 0;
+        hls.on(Hls.Events.ERROR, function (evt, data) {
+            if (!data || !data.fatal) return;
+            if (data.type === Hls.ErrorTypes.NETWORK_ERROR && networkTries < 3) {
+                networkTries++;
+                setTimeout(function () { hls.startLoad(); }, 1500 * networkTries);
+                return;
+            }
+            if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaTries < 2) {
+                mediaTries++;
+                if (mediaTries === 2) hls.swapAudioCodec();
+                hls.recoverMediaError();
+                return;
+            }
+            if (giveUp) giveUp(data);
+        });
+    }
+
     window.dmFastStartHlsConfig = fastStartHlsConfig;
+    window.dmHlsRecovery = attachHlsRecovery;
+    window.dmNetworkEstimate = networkEstimate;
 
     // kind: 'hls' (default — encrypted playlist) or 'file' (original upload, encryption switched off)
     // external: the stream lives on another site (admin pasted a .m3u8 / .mp4 link)
@@ -224,6 +295,10 @@
             var hlsCfg = fastStartHlsConfig();
             if (external) delete hlsCfg.xhrSetup; // a foreign server would refuse credentialed requests
             hlsInstance = new Hls(hlsCfg);
+            attachHlsRecovery(hlsInstance, function () {
+                destroyPlayer();
+                stageMessage('<p>' + escapeHtml(T.error || '') + '</p>');
+            });
             hlsInstance.loadSource(playlistUrl);
             hlsInstance.attachMedia(el);
             hlsInstance.on(Hls.Events.MANIFEST_PARSED, function () {

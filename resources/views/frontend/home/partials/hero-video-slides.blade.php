@@ -17,18 +17,22 @@
         $subtitle = $item->localizedHeroSubtitle();
         $excerpt = \Illuminate\Support\Str::limit(trim(preg_replace('/\s+/u', ' ', strip_tags($item->localizedDescription()))), 210);
         $duration = $item->durationLabel();
+        $poster = $item->posterSet(); // light WebP sizes instead of the original upload
+        // playable source in the page itself: one request less before the first frame
+        $pageSource = \App\Http\Controllers\Frontend\DigitalMediaController::sourceForPage($item);
         $titleWords = preg_split('/\s+/u', trim($item->localizedTitle()), -1, PREG_SPLIT_NO_EMPTY);
         $heroTags = $item->relationLoaded('tags') ? $item->tags->take(4) : collect();
         $heroCat = $item->category;
     @endphp
     <div class="hvs__slide{{ $loop->first ? ' is-active' : '' }}" data-index="{{ $loop->index }}" data-media-id="{{ $item->id }}"
+        @if($pageSource) data-source='@json($pageSource)' @endif
         role="group" aria-roledescription="slide"
         aria-label="{{ __('site.slide_of', ['current' => $loop->iteration, 'total' => $heroTotal]) }}"
         @unless($loop->first) aria-hidden="true" inert @endunless>
 
         {{-- خلفية الشريحة: غلاف الفيديو مموّهاً فوق تدرّج هوية الموقع --}}
         <span class="hvs__ambient" aria-hidden="true"
-            @if($loop->first) style="background-image:url('{{ e($item->thumbnailUrl()) }}')" @else data-bg="{{ $item->thumbnailUrl() }}" @endif></span>
+            @if($loop->first) style="background-image:url('{{ e($poster['small']) }}')" @else data-bg="{{ $poster['small'] }}" @endif></span>
 
         <div class="container hvs__container">
             <div class="hvs__grid">
@@ -79,7 +83,9 @@
                     <div class="hvs__frame">
                         <div class="hvs__screen">
                             <img class="hvs__poster" alt="" width="1280" height="720" decoding="async"
-                                @if($loop->first) src="{{ $item->thumbnailUrl() }}" fetchpriority="high" @else data-src="{{ $item->thumbnailUrl() }}" @endif>
+                                sizes="(max-width: 991px) 92vw, 58vw"
+                                @if($loop->first) src="{{ $poster['src'] }}" srcset="{{ $poster['srcset'] }}" fetchpriority="high"
+                                @else data-src="{{ $poster['src'] }}" data-srcset="{{ $poster['srcset'] }}" @endif>
                             <div class="hvs__stage" data-hvs-stage></div>
                             @if(!empty($heroDisplay['logo']))
                                 <img class="hvs__logo hvs__logo--{{ $heroDisplay['logo_position'] }}" src="{{ $heroDisplay['logo'] }}" alt=""

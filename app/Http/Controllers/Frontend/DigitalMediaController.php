@@ -119,7 +119,8 @@ class DigitalMediaController extends Controller
             'embed_url' => $this->toEmbedUrl($item->external_url),
             // how the external link plays inside the modal frame (see MediaPlayback::external)
             'external' => $item->source_type === 'external' ? MediaPlayback::external($item->external_url) : null,
-            'thumbnail' => $this->thumbnailUrl($item->thumbnail),
+            // light WebP poster when ready: a multi-MB cover must not compete with the first chunk
+            'thumbnail' => $item->thumbnail ? \App\Support\ResponsiveImage::cachedUrl($item->thumbnail, 1280) : $this->thumbnailUrl($item->thumbnail),
             'duration' => $item->duration,
             'views_count' => $item->views_count,
             'is_purchasable' => (bool) $item->is_purchasable,
@@ -157,6 +158,17 @@ class DigitalMediaController extends Controller
             $item->increment('views_count');
         }
 
+        $payload = self::sourcePayload($item);
+
+        return response()->json($payload)->header('Cache-Control', 'no-store, private');
+    }
+
+    /**
+     * What the hero slider needs to start playing an item (also embedded in the homepage for
+     * uploaded videos, saving a round trip — see sourceForPage()).
+     */
+    public static function sourcePayload(MediaItem $item): array
+    {
         $payload = [
             'id' => $item->id,
             'kind' => 'none',
@@ -185,7 +197,26 @@ class DigitalMediaController extends Controller
             $payload['controllable'] = $ext['controllable'];
         }
 
-        return response()->json($payload)->header('Cache-Control', 'no-store, private');
+        return $payload;
+    }
+
+    /**
+     * Playable source embedded in the homepage for uploaded videos: one less request before
+     * the first frame (it matters most on slow, high-latency connections). Signed and
+     * short-lived like the endpoint; the slider falls back to the endpoint once it expires.
+     * External links are left to the endpoint (resolving some share links needs a network call).
+     */
+    public static function sourceForPage(MediaItem $item): ?array
+    {
+        if ($item->source_type !== 'upload') {
+            return null;
+        }
+        $payload = self::sourcePayload($item);
+        if ($payload['kind'] === 'none') {
+            return null;
+        }
+        $payload['expires'] = now()->addSeconds((int) config('digital_media.stream_url_ttl', 300))->timestamp;
+        return $payload;
     }
 
     /** Videos picked for the homepage slider shown before the hero slider. */

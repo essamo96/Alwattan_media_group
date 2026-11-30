@@ -104,6 +104,17 @@ class MediaItem extends Model
         return url(ltrim($path, '/'));
     }
 
+    /**
+     * Light WebP versions of the cover for the front end (src/srcset/small), so a phone on a
+     * weak connection downloads ~40 KB instead of a multi-megabyte original.
+     *
+     * @return array{src:string, srcset:string, small:string}
+     */
+    public function posterSet(): array
+    {
+        return \App\Support\ResponsiveImage::set($this->thumbnail);
+    }
+
     /** "m:ss" / "h:mm:ss", or null when the duration is unknown. */
     public function durationLabel(): ?string
     {

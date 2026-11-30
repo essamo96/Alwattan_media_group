@@ -15,6 +15,28 @@
 @endsection
 
 @section('content')
+@can('admin.digital_media_items.edit')
+@if(($optimize_pending ?? collect())->isNotEmpty())
+{{-- فيديوهات بالصيغة القديمة (بطيئة البدء على الإنترنت الضعيف): تجهيزها هنا يغني عن أوامر السيرفر --}}
+<div class="alert alert-dismissible bg-light-warning border border-warning border-dashed d-flex flex-column flex-sm-row align-items-sm-center p-5 mb-6" id="optimize-box">
+    <i class="ki-duotone ki-rocket fs-2hx text-warning me-4 mb-3 mb-sm-0"><span class="path1"></span><span class="path2"></span></i>
+    <div class="d-flex flex-column pe-0 pe-sm-10 flex-grow-1">
+        <h5 class="mb-1">{{ $optimize_pending->count() }} فيديو بحاجة لتجهيز للتشغيل السريع</h5>
+        <span class="fs-7 text-gray-700">
+            هذه الفيديوهات بصيغة قديمة تتأخر في البدء على الإنترنت الضعيف. التجهيز يقسّمها لمقاطع صغيرة متساوية بعدة جودات
+            (أخفّها 144p و240p للاتصال الضعيف) مع الحفاظ على التشفير، وتبقى تعمل بنسختها الحالية أثناء التجهيز.
+            قد يستغرق كل فيديو بضع دقائق؛ أبقِ هذه الصفحة مفتوحة.
+        </span>
+        <div class="fs-7 mt-3 d-none" id="optimize-progress"></div>
+    </div>
+    <button type="button" class="btn btn-warning ms-sm-auto mt-3 mt-sm-0 text-nowrap" id="optimize-all"
+        data-items='@json($optimize_pending)'>
+        <span class="indicator-label">تجهيز الكل</span>
+        <span class="indicator-progress">جارٍ التجهيز… <span class="spinner-border spinner-border-sm align-middle ms-2"></span></span>
+    </button>
+</div>
+@endif
+@endcan
 <div class="card">
     <div class="card-header border-0 pt-6">
         <div class="card-title flex-wrap gap-3">
@@ -76,6 +98,50 @@
 @endsection
 
 @push('scripts')
+<script>
+// "تجهيز الكل": one request per video, in order, so a long video never hits a single huge request
+(function () {
+    var btn = document.getElementById('optimize-all');
+    if (!btn) return;
+    var box = document.getElementById('optimize-progress');
+    var url = @json(route('digital_media.items.optimize', ['id' => '__ID__']));
+    var token = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
+    function line(html) { box.classList.remove('d-none'); box.insertAdjacentHTML('beforeend', '<div>' + html + '</div>'); }
+    function esc(t) { var d = document.createElement('div'); d.textContent = t; return d.innerHTML; }
+    btn.addEventListener('click', function () {
+        var items = JSON.parse(btn.getAttribute('data-items') || '[]');
+        var done = 0, failed = 0;
+        btn.setAttribute('data-kt-indicator', 'on');
+        btn.disabled = true;
+        (function next(k) {
+            if (k >= items.length) {
+                btn.removeAttribute('data-kt-indicator');
+                line('<strong>' + (failed ? ('اكتمل مع ' + failed + ' تعذّر تجهيزها (تبقى تعمل بنسختها الحالية).') : 'تم تجهيز كل الفيديوهات ✓') + '</strong>');
+                if (window.jQuery && jQuery.fn.dataTable && jQuery.fn.dataTable.isDataTable('#media_items_table')) {
+                    jQuery('#media_items_table').DataTable().ajax.reload(null, false);
+                }
+                return;
+            }
+            var it = items[k];
+            line('<span class="text-gray-600">(' + (k + 1) + '/' + items.length + ') ' + esc(it.title) + '…</span>');
+            fetch(url.replace('__ID__', encodeURIComponent(it.id)), {
+                method: 'POST',
+                headers: { 'X-CSRF-TOKEN': token, 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                credentials: 'same-origin'
+            }).then(function (r) { return r.json(); }).then(function (res) {
+                var ok = res.status === 'success';
+                ok ? done++ : failed++;
+                box.lastElementChild.innerHTML = (ok ? '<span class="text-success">✓</span> ' : '<span class="text-danger">✗</span> ')
+                    + esc(it.title) + ' <span class="text-gray-600">— ' + esc(ok ? res.after : res.message) + '</span>';
+            }).catch(function () {
+                failed++;
+                box.lastElementChild.innerHTML = '<span class="text-warning">…</span> ' + esc(it.title)
+                    + ' <span class="text-gray-600">— انقطع الاتصال قبل انتهاء الطلب؛ قد يكون التجهيز مستمراً على السيرفر. حدّث الصفحة بعد دقائق.</span>';
+            }).then(function () { next(k + 1); });
+        })(0);
+    });
+})();
+</script>
 <link href="{{ asset_v('assets/metronic/plugins/custom/datatables/datatables.bundle.css') }}" rel="stylesheet" type="text/css" />
 <script src="{{ asset_v('assets/metronic/plugins/custom/datatables/datatables.bundle.js') }}"></script>
 <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>

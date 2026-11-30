@@ -46,6 +46,11 @@ class ProcessEncryptedMediaJob implements ShouldQueue
             return;
         }
 
+        // with QUEUE_DRIVER=sync this runs inside the admin's web request: FFmpeg can take minutes
+        // for a long video, so the PHP time limit (often 30s) must not cut it off half-way
+        @set_time_limit(0);
+        @ignore_user_abort(true);
+
         $softFail = !$this->encrypt || $this->keepPublished;
         $item->update($softFail
             ? ['processing_error' => null]
@@ -155,7 +160,14 @@ class ProcessEncryptedMediaJob implements ShouldQueue
                     if ($streams['audio']) {
                         array_push($maps, '-map', '0:a:0');
                     }
-                    array_push($rates, '-maxrate:v:' . $i, $r['maxrate'] . 'k', '-bufsize:v:' . $i, ($r['maxrate'] * 2) . 'k');
+                    // the lightest quality keeps a tight rate buffer: no bursts above what a weak
+                    // connection sustains, so it plays without stalling
+                    $bufsize = $r['maxrate'] <= 500 ? $r['maxrate'] : $r['maxrate'] * 2;
+                    array_push($rates, '-maxrate:v:' . $i, $r['maxrate'] . 'k', '-bufsize:v:' . $i, $bufsize . 'k');
+                    if ($streams['audio']) {
+                        // light qualities are for weak connections: speech stays clear at 48–64k
+                        array_push($rates, '-b:a:' . $i, ($r['maxrate'] <= 250 ? '48k' : ($r['maxrate'] <= 500 ? '64k' : '96k')));
+                    }
                     $streamMap[] = 'v:' . $i . ($streams['audio'] ? ',a:' . $i : '');
                 }
 
@@ -170,7 +182,7 @@ class ProcessEncryptedMediaJob implements ShouldQueue
                         '-sc_threshold', '0', '-force_key_frames', 'expr:gte(t,n_forced*2)',
                     ],
                     $rates,
-                    $streams['audio'] ? ['-c:a', 'aac', '-b:a', '96k', '-ac', '2'] : [],
+                    $streams['audio'] ? ['-c:a', 'aac', '-ac', '2'] : [],
                     $hlsArgs,
                     [
                         '-var_stream_map', implode(' ', $streamMap),
@@ -245,7 +257,7 @@ class ProcessEncryptedMediaJob implements ShouldQueue
         $portrait = $height > $width;
         $short = min($width ?: $height, $height ?: $width);
 
-        $configured = (array) config('digital_media.hls_renditions', [360 => 900, 720 => 2800]);
+        $configured = (array) config('digital_media.hls_renditions', [144 => 200, 240 => 400, 360 => 900, 720 => 2800]);
         ksort($configured);
 
         $out = [];

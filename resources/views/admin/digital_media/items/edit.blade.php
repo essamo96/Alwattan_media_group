@@ -84,6 +84,22 @@
                     </div>
 
                     <div id="source_upload">
+                        @if(!empty($media_state))
+                        {{-- حالة التشغيل الحالية + تجهيز للتشغيل السريع (بلا حاجة لأوامر على السيرفر) --}}
+                        <div class="alert {{ ($needs_optimizing ?? false) ? 'bg-light-warning border border-warning border-dashed' : 'bg-light-primary' }} text-gray-800 d-flex flex-column flex-sm-row align-items-sm-center gap-3 mb-5" id="optimize-one">
+                            <div class="flex-grow-1">
+                                <div class="fw-bold mb-1">{{ ($needs_optimizing ?? false) ? 'هذا الفيديو بصيغة قديمة بطيئة البدء على الإنترنت الضعيف' : 'جاهز للتشغيل السريع' }}</div>
+                                <div class="fs-7 text-gray-700" id="optimize-one-state">{{ $media_state }}</div>
+                            </div>
+                            @if($needs_optimizing ?? false)
+                            <button type="button" class="btn btn-sm btn-primary text-nowrap" id="optimize-one-btn"
+                                data-url="{{ route('digital_media.items.optimize', ['id' => Crypt::encrypt($info->id)]) }}">
+                                <span class="indicator-label">تجهيز للتشغيل السريع</span>
+                                <span class="indicator-progress">جارٍ التجهيز… قد يستغرق دقائق <span class="spinner-border spinner-border-sm align-middle ms-2"></span></span>
+                            </button>
+                            @endif
+                        </div>
+                        @endif
                         @if($info->hls_playlist_path && $info->encryption_key_path)
                         <div class="alert alert-success d-flex align-items-center mb-5">
                             <i class="ki-duotone ki-shield-tick fs-2 text-success me-3"><span class="path1"></span><span class="path2"></span></i>
@@ -235,4 +251,33 @@
 
 @push('scripts')
 @include('admin.digital_media.items.partials.form-scripts')
+<script>
+(function () {
+    var btn = document.getElementById('optimize-one-btn');
+    if (!btn) return;
+    btn.addEventListener('click', function () {
+        btn.setAttribute('data-kt-indicator', 'on');
+        btn.disabled = true;
+        fetch(btn.getAttribute('data-url'), {
+            method: 'POST',
+            headers: { 'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').getAttribute('content'), 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            credentials: 'same-origin'
+        }).then(function (r) { return r.json(); }).then(function (res) {
+            document.getElementById('optimize-one-state').textContent = res.status === 'success' ? res.after : res.message;
+            if (res.status === 'success') {
+                document.getElementById('optimize-one').className = 'alert bg-light-success text-gray-800 d-flex flex-column flex-sm-row align-items-sm-center gap-3 mb-5';
+                btn.remove();
+                if (window.toastr) toastr.success(res.message);
+            } else {
+                btn.removeAttribute('data-kt-indicator');
+                btn.disabled = false;
+                if (window.toastr) toastr.error(res.message);
+            }
+        }).catch(function () {
+            btn.removeAttribute('data-kt-indicator');
+            document.getElementById('optimize-one-state').textContent = 'انقطع الاتصال قبل انتهاء الطلب؛ قد يكون التجهيز مستمراً على السيرفر. حدّث الصفحة بعد دقائق.';
+        });
+    });
+})();
+</script>
 @endpush
