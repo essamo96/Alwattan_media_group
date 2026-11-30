@@ -45,6 +45,10 @@ class MediaChunkUploadController extends AdminController
 
     private function receiveUpload(Request $request)
     {
+        if ((int) $request->input('resumableChunkNumber') === 1) {
+            self::clearStaleChunks();
+        }
+
         $receiver = new FileReceiver('file', $request, HandlerFactory::classFromRequest($request));
 
         if (!$receiver->isUploaded()) {
@@ -90,5 +94,140 @@ class MediaChunkUploadController extends AdminController
             'filename' => $filename,
             'original_name' => $originalName,
         ]);
+    }
+
+    /**
+     * Chunks of uploads that never finished (closed tab, dropped connection) stay in
+     * storage/app/chunks forever: the package clears them only from the scheduler, and there is
+     * no cron on this hosting. Each abandoned video leaves up to its full size behind, which
+     * fills the hosting quota until every upload fails. Removed when a new upload starts.
+     */
+    private static function clearStaleChunks(): void
+    {
+        $dir = storage_path('app/' . config('chunk-upload.storage.chunks', 'chunks'));
+        if (!is_dir($dir)) {
+            return;
+        }
+        $before = time() - 6 * 3600;
+        foreach (new \DirectoryIterator($dir) as $f) {
+            if ($f->isFile() && $f->getMTime() < $before) {
+                @unlink($f->getPathname());
+            }
+        }
+    }
+
+    /**
+     * Server check (JSON) for "uploads / file manager stopped working": real write test in every
+     * folder they write to (catches a full disk or exceeded file-count quota), PHP limits,
+     * leftovers that take space, and the latest errors from the Laravel log.
+     */
+    public function health()
+    {
+        @set_time_limit(120);
+        $mb = fn ($bytes) => $bytes === null ? null : round($bytes / 1048576, 1) . ' MB';
+
+        $folders = [
+            'chunks (أجزاء الرفع)' => storage_path('app/' . config('chunk-upload.storage.chunks', 'chunks')),
+            'raw_media (الفيديوهات المرفوعة)' => storage_path('app/private/raw_media'),
+            'hls (المقاطع الجاهزة)' => storage_path('app/private/hls'),
+            'uploads (مدير الملفات)' => public_path('uploads'),
+            'sessions' => storage_path('framework/sessions'),
+            'cache' => storage_path('framework/cache'),
+            'logs' => storage_path('logs'),
+            'php upload tmp' => ini_get('upload_tmp_dir') ?: sys_get_temp_dir(),
+        ];
+
+        $checks = [];
+        $problems = [];
+        foreach ($folders as $label => $dir) {
+            $row = ['path' => $dir, 'exists' => is_dir($dir), 'writable' => is_dir($dir) && is_writable($dir)];
+            if ($row['writable']) {
+                // a real 2 MB write (= one upload chunk): is_writable() says yes even when the quota is full
+                $probe = rtrim($dir, '/\\') . DIRECTORY_SEPARATOR . '.health-' . bin2hex(random_bytes(4));
+                $written = @file_put_contents($probe, str_repeat("\0", 2 * 1048576));
+                $row['write_2mb'] = $written === 2 * 1048576 ? 'ok' : 'FAILED';
+                @unlink($probe);
+            }
+            $free = @disk_free_space($row['exists'] ? $dir : dirname($dir));
+            $row['free'] = $free === false ? null : $mb($free);
+            if (!$row['exists'] || !$row['writable'] || ($row['write_2mb'] ?? '') === 'FAILED') {
+                $problems[] = 'لا يمكن الكتابة في ' . $label . ' — ' . $dir;
+            }
+            $checks[$label] = $row;
+        }
+
+        $usage = [];
+        foreach (['chunks (أجزاء الرفع)', 'raw_media (الفيديوهات المرفوعة)', 'hls (المقاطع الجاهزة)'] as $label) {
+            $usage[$label] = self::folderUsage($folders[$label]);
+        }
+
+        $iniBytes = function (string $key): int {
+            $v = trim((string) ini_get($key));
+            $n = (int) $v;
+            return match (strtolower(substr($v, -1))) { 'g' => $n << 30, 'm' => $n << 20, 'k' => $n << 10, default => $n };
+        };
+        $php = [];
+        foreach (['upload_max_filesize', 'post_max_size', 'memory_limit', 'max_execution_time', 'max_input_time', 'max_file_uploads'] as $k) {
+            $php[$k] = ini_get($k);
+        }
+        $php['version'] = PHP_VERSION;
+        foreach (['upload_max_filesize', 'post_max_size'] as $k) {
+            $limit = $iniBytes($k);
+            if ($limit > 0 && $limit < 3 * 1048576) {
+                $problems[] = $k . ' = ' . ini_get($k) . ' أصغر من جزء الرفع (2MB) — ارفعه إلى 8M على الأقل من إعدادات PHP في لوحة الاستضافة';
+            }
+        }
+
+        // latest errors in the Laravel log (message line only, no stack traces)
+        $errors = [];
+        $log = storage_path('logs/laravel.log');
+        if (is_file($log) && ($fh = @fopen($log, 'rb'))) {
+            $size = filesize($log);
+            fseek($fh, max(0, $size - 262144));
+            $tail = (string) fread($fh, 262144);
+            fclose($fh);
+            preg_match_all('/^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)\] \w+\.(ERROR|CRITICAL|ALERT|EMERGENCY): (.{0,400})/m', $tail, $m, PREG_SET_ORDER);
+            foreach (array_slice($m, -10) as $e) {
+                $errors[] = $e[1] . ' ' . $e[2] . ': ' . $e[3];
+            }
+            $php['laravel_log_size'] = $mb($size);
+        }
+
+        if (($usage['chunks (أجزاء الرفع)']['bytes'] ?? 0) > 500 * 1048576) {
+            $problems[] = 'أجزاء رفع قديمة غير مكتملة تشغل ' . $usage['chunks (أجزاء الرفع)']['size'] . ' — تُحذف تلقائياً عند بدء رفع جديد (الأقدم من 6 ساعات)';
+        }
+
+        return response()->json([
+            'result' => $problems ? 'PROBLEMS' : 'OK',
+            'problems' => $problems,
+            'folders' => $checks,
+            'usage' => $usage,
+            'php' => $php,
+            'ffmpeg' => \App\Jobs\ProcessEncryptedMediaJob::environmentProblem() ?? 'ok',
+            'recent_errors' => $errors,
+            'note' => 'مساحة القرص وعدد الملفات (Inodes) المسموح بهما في الاستضافة يظهران في لوحة Hostinger ← Hosting ← Dashboard/Usage',
+        ], 200, [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
+    }
+
+    /** @return array{files:int, bytes:int, size:string} */
+    private static function folderUsage(string $dir): array
+    {
+        $files = 0;
+        $bytes = 0;
+        if (is_dir($dir)) {
+            try {
+                $it = new \RecursiveIteratorIterator(new \RecursiveDirectoryIterator($dir, \FilesystemIterator::SKIP_DOTS));
+                foreach ($it as $f) {
+                    if ($f->isFile()) {
+                        $files++;
+                        $bytes += $f->getSize();
+                    }
+                }
+            } catch (\Throwable $e) {
+                // unreadable sub-folder: report what was counted
+            }
+        }
+
+        return ['files' => $files, 'bytes' => $bytes, 'size' => round($bytes / 1048576, 1) . ' MB'];
     }
 }

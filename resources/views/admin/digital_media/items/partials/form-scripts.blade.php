@@ -299,7 +299,8 @@
         var text = res.message
             ? 'خطأ في الرفع: ' + res.message
             : 'خطأ في الرفع — ستُستأنف المحاولة تلقائياً عند عودة الاتصال';
-        $('#upload-status').removeClass('text-success').addClass('text-danger').text(text);
+        $('#upload-status').removeClass('text-success text-warning').addClass('text-danger').text(text)
+            .append(' — ', $('<a target="_blank" rel="noopener" class="fw-bold">').attr('href', "{{ route('digital_media.health') }}").text('فحص الخادم لمعرفة السبب'));
         toastr.error('خطأ في رفع الملف');
     });
 

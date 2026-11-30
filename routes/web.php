@@ -377,6 +377,8 @@ Route::group(['namespace' => 'Admin', 'prefix' => 'admin', 'middleware' => ['web
     Route::post('digital-media/items/delete', ['as' => 'digital_media.items.delete', 'middleware' => ['permission:admin.digital_media_items.delete'], 'uses' => 'MediaItemsController@postDelete']);
     Route::post('digital-media/items/sort', ['as' => 'digital_media.items.sort', 'middleware' => ['permission:admin.digital_media_items.sort|admin.digital_media_items.edit'], 'uses' => 'MediaItemsController@postSort']);
     Route::post('digital-media/upload', ['as' => 'digital_media.upload', 'middleware' => ['permission:admin.digital_media_items.add|admin.digital_media_items.edit'], 'uses' => 'MediaChunkUploadController@upload']);
+    // server check for uploads / file manager: disk space & quota, folder permissions, PHP limits, last errors
+    Route::get('digital-media/health', ['as' => 'digital_media.health', 'middleware' => ['permission:admin.digital_media_items.add|admin.digital_media_items.edit'], 'uses' => 'MediaChunkUploadController@health']);
 
     // faq ROUTE
     Route::get('faq', ['as' => 'faq.view', 'middleware' => ['permission:admin.faq.view|admin.faq.add|admin.faq.edit|admin.faq.delete|admin.faq.status'], 'uses' => 'FaqController@getIndex']);
