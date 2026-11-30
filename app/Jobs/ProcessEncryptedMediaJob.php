@@ -138,6 +138,9 @@ class ProcessEncryptedMediaJob implements ShouldQueue
                 array_push($hlsArgs, '-hls_key_info_file', $this->ffmpegPath($keyInfoAbsolute));
             }
 
+            // fallback when the all-in-one command fails: one quality per FFmpeg run (video only)
+            $sequential = [];
+
             if ($item->media_type === 'audio' || !$streams['video']) {
                 // audio: one light rendition is enough
                 $playlistRelative = $buildRelative . '/index.m3u8';
@@ -150,6 +153,11 @@ class ProcessEncryptedMediaJob implements ShouldQueue
             } else {
                 $renditions = self::renditionsFor($streams['width'], $streams['height']);
                 $n = count($renditions);
+                $x264 = [
+                    '-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'main', '-pix_fmt', 'yuv420p', '-crf', '23',
+                    // a keyframe every 2s and none elsewhere: chunks are cut exactly where planned
+                    '-sc_threshold', '0', '-force_key_frames', 'expr:gte(t,n_forced*2)',
+                ];
                 $filter = '[0:v]split=' . $n . implode('', array_map(fn ($i) => '[s' . $i . ']', range(0, $n - 1)));
                 $maps = [];
                 $rates = [];
@@ -163,12 +171,28 @@ class ProcessEncryptedMediaJob implements ShouldQueue
                     // the lightest quality keeps a tight rate buffer: no bursts above what a weak
                     // connection sustains, so it plays without stalling
                     $bufsize = $r['maxrate'] <= 500 ? $r['maxrate'] : $r['maxrate'] * 2;
+                    // light qualities are for weak connections: speech stays clear at 48–64k
+                    $audioRate = $r['maxrate'] <= 250 ? '48k' : ($r['maxrate'] <= 500 ? '64k' : '96k');
                     array_push($rates, '-maxrate:v:' . $i, $r['maxrate'] . 'k', '-bufsize:v:' . $i, $bufsize . 'k');
                     if ($streams['audio']) {
-                        // light qualities are for weak connections: speech stays clear at 48–64k
-                        array_push($rates, '-b:a:' . $i, ($r['maxrate'] <= 250 ? '48k' : ($r['maxrate'] <= 500 ? '64k' : '96k')));
+                        array_push($rates, '-b:a:' . $i, $audioRate);
                     }
                     $streamMap[] = 'v:' . $i . ($streams['audio'] ? ',a:' . $i : '');
+
+                    $sequential[$i] = array_merge(
+                        [$ffmpeg, '-y', '-i', $this->ffmpegPath($rawAbsolute), '-map', '0:v:0'],
+                        $streams['audio'] ? ['-map', '0:a:0'] : [],
+                        ['-vf', 'scale=' . $r['scale']],
+                        $x264,
+                        ['-maxrate', $r['maxrate'] . 'k', '-bufsize', $bufsize . 'k'],
+                        $streams['audio'] ? ['-c:a', 'aac', '-ac', '2', '-b:a', $audioRate] : [],
+                        $hlsArgs,
+                        [
+                            '-master_pl_name', 'master.m3u8',
+                            '-hls_segment_filename', $out . '/v' . $i . '/seg_%05d.ts',
+                            $out . '/v' . $i . '/index.m3u8',
+                        ]
+                    );
                 }
 
                 $playlistRelative = $buildRelative . '/master.m3u8';
@@ -176,11 +200,7 @@ class ProcessEncryptedMediaJob implements ShouldQueue
                 $command = array_merge(
                     [$ffmpeg, '-y', '-i', $this->ffmpegPath($rawAbsolute), '-filter_complex', $filter],
                     $maps,
-                    [
-                        '-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'main', '-pix_fmt', 'yuv420p', '-crf', '23',
-                        // a keyframe every 2s and none elsewhere: chunks are cut exactly where planned
-                        '-sc_threshold', '0', '-force_key_frames', 'expr:gte(t,n_forced*2)',
-                    ],
+                    $x264,
                     $rates,
                     $streams['audio'] ? ['-c:a', 'aac', '-ac', '2'] : [],
                     $hlsArgs,
@@ -195,16 +215,21 @@ class ProcessEncryptedMediaJob implements ShouldQueue
 
             [$exitCode, $output] = $this->runProcess($command);
 
-            if (($exitCode !== 0 || !is_file($disk->path($playlistRelative))) && (int) config('digital_media.ffmpeg_threads', 2) !== 1) {
-                // Shared hosting (CloudLinux/LVE) caps threads/processes per account: several libx264
-                // encoders at once can fail to start. One more try on a single thread (-y overwrites
-                // whatever the first attempt left).
-                Log::warning('ProcessEncryptedMediaJob: FFmpeg failed, retrying on one thread', [
+            if ($exitCode !== 0 || !is_file($disk->path($playlistRelative))) {
+                // Shared hosting (CloudLinux/LVE) caps threads, processes and memory per account:
+                // several libx264 encoders in one process can fail to start. Retry with the
+                // smallest footprint: one quality per run, one thread.
+                Log::warning('ProcessEncryptedMediaJob: FFmpeg failed, retrying with the light fallback', [
                     'id' => $item->id,
                     'exit' => $exitCode,
                     'error' => self::ffmpegErrorSummary($output),
                 ]);
-                [$exitCode, $output] = $this->runProcess($command, 1);
+                if ($sequential) {
+                    [$exitCode, $output, $failedCommand] = $this->runSequential($sequential, $buildAbsolute);
+                    $command = $failedCommand ?? $command;
+                } else {
+                    [$exitCode, $output] = $this->runProcess($command, 1);
+                }
             }
 
             if ($exitCode !== 0 || !is_file($disk->path($playlistRelative))) {
@@ -489,6 +514,54 @@ class ProcessEncryptedMediaJob implements ShouldQueue
     }
 
     /**
+     * Encodes each quality in its own single-threaded FFmpeg run, then joins their master
+     * playlists into one master.m3u8 (same layout as the all-in-one command: v0/, v1/, …).
+     *
+     * @param  array<int, list<string>>  $commands  rendition index => command
+     * @return array{0:int, 1:string, 2:?list<string>}  exit code, output, the failed command (null on success)
+     */
+    private function runSequential(array $commands, string $buildAbsolute): array
+    {
+        // leftovers of the failed all-in-one attempt (the key / keyinfo files stay)
+        File::delete($buildAbsolute . '/master.m3u8');
+        foreach (File::directories($buildAbsolute) as $dir) {
+            File::deleteDirectory($dir);
+        }
+
+        $version = '#EXT-X-VERSION:3';
+        $variants = [];
+        foreach ($commands as $i => $cmd) {
+            $dir = $buildAbsolute . '/v' . $i;
+            File::makeDirectory($dir, 0750, true, true);
+
+            [$code, $output] = $this->runProcess($cmd, 1);
+            $master = $dir . '/master.m3u8';
+            if ($code !== 0 || !is_file($dir . '/index.m3u8') || !is_file($master)) {
+                return [$code ?: 1, $output, $cmd];
+            }
+
+            $lines = preg_split('/\r?\n/', (string) File::get($master)) ?: [];
+            File::delete($master);
+            foreach ($lines as $line) {
+                if (str_starts_with($line, '#EXT-X-VERSION:')) {
+                    $version = $line;
+                }
+                if (str_starts_with($line, '#EXT-X-STREAM-INF:')) {
+                    $variants[] = $line . "\n" . 'v' . $i . '/index.m3u8';
+                }
+            }
+        }
+
+        if (!$variants) {
+            return [1, 'FFmpeg لم يكتب أي جودة في قوائم التشغيل.', null];
+        }
+
+        File::put($buildAbsolute . '/master.m3u8', "#EXTM3U\n" . $version . "\n" . implode("\n\n", $variants) . "\n");
+
+        return [0, '', null];
+    }
+
+    /**
      * The lines that explain an FFmpeg failure. Its output starts with the banner, build
      * configuration and the input's metadata; the reason is a few lines near the end, so a plain
      * head/tail cut shows the admin metadata instead of the error.
@@ -636,7 +709,7 @@ class ProcessEncryptedMediaJob implements ShouldQueue
      * @param  list<string>  $command
      * @return array{0:int,1:string}
      */
-    private function runProcess(array $command, ?int $threads = null): array
+    protected function runProcess(array $command, ?int $threads = null): array
     {
         $command = self::politeCommand($command, $threads);
 
