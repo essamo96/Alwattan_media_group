@@ -6,7 +6,7 @@ use Illuminate\Database\Seeder;
 use App\Models\Sliders;
 
 /**
- * يعبّئ سلايدر الصفحة الرئيسية بنصوص الوطن ميديا جروب الست.
+ * يعبّئ سلايدر الصفحة الرئيسية بنصوص مجموعة الوطن الاعلاميه الست.
  * يعمل بشكل idempotent: يبحث بالعنوان قبل الإضافة فلا يكرر السلايدات عند إعادة التشغيل.
  */
 class HomeSlidesSeeder extends Seeder
@@ -15,7 +15,7 @@ class HomeSlidesSeeder extends Seeder
     {
         $slides = [
             [
-                'name' => 'الوطن ميديا جروب',
+                'name' => 'مجموعة الوطن الاعلاميه',
                 'name1' => 'نصنع المحتوى، ونبني الثقة',
                 'name2' => 'إعلام مهني، تغطية شاملة، ورؤية تصنع الفرق.',
             ],
@@ -72,6 +72,6 @@ class HomeSlidesSeeder extends Seeder
             );
         }
 
-        $this->command->info('  سلايدات الوطن ميديا جروب: تمت التعبئة (أو موجودة مسبقاً).');
+        $this->command->info('  سلايدات مجموعة الوطن الاعلاميه: تمت التعبئة (أو موجودة مسبقاً).');
     }
 }
