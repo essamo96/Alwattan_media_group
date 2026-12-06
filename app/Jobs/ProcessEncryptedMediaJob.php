@@ -39,6 +39,78 @@ class ProcessEncryptedMediaJob implements ShouldQueue
     {
     }
 
+    /**
+     * Run FFmpeg outside the admin's web request. nginx in front of PHP returns
+     * "504 Gateway Time-out" when the save request stays open for the whole encode.
+     * A detached CLI process frees the web worker; if it cannot be started, the job
+     * still runs after the response is flushed.
+     */
+    public static function dispatchBackground(int $mediaItemId, bool $encrypt = true, bool $keepPublished = false): void
+    {
+        if (!self::spawnCli($mediaItemId, $encrypt, $keepPublished)) {
+            self::dispatchAfterResponse($mediaItemId, $encrypt, $keepPublished);
+        }
+    }
+
+    private static function spawnCli(int $mediaItemId, bool $encrypt, bool $keepPublished): bool
+    {
+        if (PHP_OS_FAMILY === 'Windows' || !self::functionUsable('proc_open')) {
+            return false;
+        }
+
+        $php = self::cliPhpBinary();
+        $cmd = [escapeshellarg($php), escapeshellarg(base_path('artisan')), 'media:process', (string) (int) $mediaItemId];
+        if (!$encrypt) {
+            $cmd[] = '--plain';
+        }
+        if ($keepPublished) {
+            $cmd[] = '--keep-published';
+        }
+
+        $log = storage_path('logs/media-process.log');
+        $script = 'command -v setsid >/dev/null || exit 1; setsid ' . implode(' ', $cmd)
+            . ' >> ' . escapeshellarg($log) . ' 2>&1 < /dev/null &';
+
+        $pipes = [];
+        $process = @proc_open(['sh', '-c', $script], [
+            0 => ['pipe', 'r'],
+            1 => ['pipe', 'w'],
+            2 => ['pipe', 'w'],
+        ], $pipes, base_path(), null, ['bypass_shell' => true]);
+
+        if (!is_resource($process)) {
+            return false;
+        }
+
+        fclose($pipes[0]);
+        stream_get_contents($pipes[1]);
+        stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+
+        return proc_close($process) === 0;
+    }
+
+    private static function cliPhpBinary(): string
+    {
+        $candidates = [];
+        $binary = (string) PHP_BINARY;
+        if ($binary !== '' && !preg_match('/fpm|litespeed|lsphp|cgi/i', $binary)) {
+            $candidates[] = $binary;
+        }
+        $candidates[] = PHP_BINDIR . DIRECTORY_SEPARATOR . 'php';
+        $candidates[] = '/usr/bin/php';
+        $candidates[] = '/usr/local/bin/php';
+
+        foreach ($candidates as $path) {
+            if (is_file($path) && is_executable($path)) {
+                return $path;
+            }
+        }
+
+        return 'php';
+    }
+
     public function handle(): void
     {
         $item = MediaItem::find($this->mediaItemId);

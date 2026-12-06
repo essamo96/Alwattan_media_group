@@ -156,7 +156,7 @@ class MediaItemsController extends AdminController
         }
 
         $this->warmPoster($item);
-        $this->flashSaved($request, self::INSERT_SUCCESS_MESSAGE, $processingError ?? $this->externalLinkProblem($item));
+        $this->flashSaved($request, self::INSERT_SUCCESS_MESSAGE, $processingError ?? $this->externalLinkProblem($item), $item->status === 'processing');
         return redirect(route('digital_media.items.view'));
     }
 
@@ -241,7 +241,7 @@ class MediaItemsController extends AdminController
         }
 
         $this->warmPoster($info);
-        $this->flashSaved($request, self::UPDATE_SUCCESS, $processingError ?? $this->externalLinkProblem($info));
+        $this->flashSaved($request, self::UPDATE_SUCCESS, $processingError ?? $this->externalLinkProblem($info), $info->status === 'processing');
         return redirect(route('digital_media.items.view'));
     }
 
@@ -558,13 +558,11 @@ class MediaItemsController extends AdminController
         if (!$keepPublished) {
             $item->update(['status' => 'processing', 'processing_error' => null]);
         }
-        ProcessEncryptedMediaJob::dispatch($item->id, true, $keepPublished);
+        // Do not encode inside this request: a long video outlives nginx and the
+        // browser is left on "504 Gateway Time-out".
+        ProcessEncryptedMediaJob::dispatchBackground($item->id, true, $keepPublished);
 
-        $item->refresh();
-        if ($keepPublished) {
-            return $item->processing_error ?: null;
-        }
-        return $item->status === 'failed' ? ($item->processing_error ?: 'فشلت معالجة الملف') : null;
+        return null;
     }
 
     /**
@@ -576,15 +574,18 @@ class MediaItemsController extends AdminController
         if (ProcessEncryptedMediaJob::environmentProblem()) {
             return;
         }
-        ProcessEncryptedMediaJob::dispatch($item->id, false, true);
+        ProcessEncryptedMediaJob::dispatchBackground($item->id, false, true);
     }
 
-    private function flashSaved(Request $request, string $successMessage, ?string $processingError): void
+    private function flashSaved(Request $request, string $successMessage, ?string $processingError, bool $background = false): void
     {
         if ($processingError) {
             $prefix = str_starts_with($processingError, 'الرابط الخارجي') ? 'تم حفظ المحتوى، لكن ' : 'تم حفظ المحتوى، لكن تعذّرت معالجة الفيديو: ';
             $request->session()->flash('warning', $prefix . $processingError);
             return;
+        }
+        if ($background) {
+            $successMessage .= ' تجهيز الفيديو يجري في الخلفية ولن يعلق الصفحة. حدّث قائمة الوسائط بعد قليل لترى الحالة.';
         }
         $request->session()->flash('success', $successMessage);
     }

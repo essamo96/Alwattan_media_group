@@ -22,6 +22,16 @@ class MediaChunkUploadController extends AdminController
      */
     public function upload(Request $request)
     {
+        // A chunk (and especially merging a large file on the last chunk) can take longer
+        // than a page load. PHP locks the session for the whole request, so opening the
+        // add page in the same browser waits until nginx returns 504. Auth is already done.
+        if ($request->hasSession() && $request->session()->isStarted()) {
+            $request->session()->save();
+        }
+        if (function_exists('session_write_close')) {
+            @session_write_close();
+        }
+
         // Parallel chunks create the same folder at once. On the losing request PHP warns
         // "mkdir(): File exists" and Laravel turns that warning into an exception, which
         // aborts a chunk that can still be stored because the folder is already there.
