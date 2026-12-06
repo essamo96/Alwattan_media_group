@@ -253,6 +253,21 @@
         } else {
             hideFrameSource();
         }
+        if (window.MediaUploadTray) {
+            if (window.__mediaPendingJob && MediaUploadTray.cancel) {
+                MediaUploadTray.cancel(window.__mediaPendingJob);
+            }
+            var jobId = MediaUploadTray.enqueue(local || file.file, {
+                label: ($('input[name="title_ar"]').val() || file.fileName || '').trim()
+            });
+            if (jobId) {
+                window.__mediaPendingJob = jobId;
+                $('#upload-status').removeClass('text-danger text-success').addClass('text-primary')
+                    .text('الرفع يعمل في الخلفية أسفل يسار الشاشة. احفظ الخصائص الآن ويمكنك إضافة مورد آخر أثناء الرفع.');
+                try { r.removeFile(file); } catch (e) {}
+                return;
+            }
+        }
         $('#upload-progress-wrap').removeClass('d-none');
         $('#upload-progress-bar').css('width', '0%').attr('aria-valuenow', 0);
         $('#upload-progress-text').text('0%');
@@ -312,6 +327,44 @@
             toastr.info('تمت استعادة الاتصال — استئناف الرفع');
             files[0].retry();
         }
+    });
+
+    $('#media-item-form').on('submit', function (e) {
+        if (!window.MediaUploadTray || !window.__mediaPendingJob) return;
+        if ($('input[name="source_type"]:checked').val() === 'external') return;
+        e.preventDefault();
+        var form = this;
+        var $btn = $(form).find('[type="submit"]');
+        $btn.prop('disabled', true);
+        var data = new FormData(form);
+        data.append('defer_upload', '1');
+        fetch(form.action, {
+            method: 'POST',
+            body: data,
+            credentials: 'same-origin',
+            headers: {
+                'X-Requested-With': 'XMLHttpRequest',
+                'Accept': 'application/json',
+                'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
+            }
+        }).then(function (res) {
+            return res.json().then(function (body) { return { ok: res.ok, body: body }; });
+        }).then(function (result) {
+            if (!result.ok || !result.body || !result.body.ok) {
+                $btn.prop('disabled', false);
+                var msg = (result.body && result.body.message) || 'تعذّر حفظ الخصائص';
+                if (window.toastr) toastr.error(msg);
+                $('#upload-status').removeClass('text-primary').addClass('text-danger').text(msg);
+                return;
+            }
+            var title = $.trim($('input[name="title_ar"]').val() || '') || result.body.title;
+            MediaUploadTray.bind(window.__mediaPendingJob, result.body.id, title);
+            window.__mediaPendingJob = null;
+            window.location = result.body.add_url;
+        }).catch(function () {
+            $btn.prop('disabled', false);
+            if (window.toastr) toastr.error('تعذّر حفظ الخصائص');
+        });
     });
 })();
 </script>

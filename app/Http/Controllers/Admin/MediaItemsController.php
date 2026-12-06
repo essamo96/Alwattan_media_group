@@ -85,6 +85,7 @@ class MediaItemsController extends AdminController
             return view('admin.digital_media.items.parts.status', [
                 'status' => $row->status,
                 'error' => $row->processing_error,
+                'awaiting' => $row->source_type === 'upload' && $row->status === 'draft' && empty($row->raw_file_path),
             ])->render();
         });
 
@@ -132,11 +133,14 @@ class MediaItemsController extends AdminController
     public function postAdd(Request $request)
     {
         $payload = $this->validatedPayload($request);
-        if ($payload instanceof \Illuminate\Http\RedirectResponse) {
+        if ($payload instanceof \Symfony\Component\HttpFoundation\Response) {
             return $payload;
         }
 
         [$data, $tagIds] = $payload;
+        if ($request->boolean('defer_upload') && ($data['source_type'] ?? '') === 'upload' && empty($data['raw_file_path'])) {
+            $data['status'] = 'draft';
+        }
 
         $item = MediaItem::create($data);
         if (!$item) {
@@ -156,6 +160,9 @@ class MediaItemsController extends AdminController
         }
 
         $this->warmPoster($item);
+        if ($request->boolean('defer_upload')) {
+            return $this->backgroundSaved($item);
+        }
         $this->flashSaved($request, self::INSERT_SUCCESS_MESSAGE, $processingError ?? $this->externalLinkProblem($item), $item->status === 'processing');
         return redirect(route('digital_media.items.view'));
     }
@@ -202,7 +209,7 @@ class MediaItemsController extends AdminController
         }
 
         $payload = $this->validatedPayload($request, $encryptedId, $info);
-        if ($payload instanceof \Illuminate\Http\RedirectResponse) {
+        if ($payload instanceof \Symfony\Component\HttpFoundation\Response) {
             return $payload;
         }
 
@@ -241,6 +248,9 @@ class MediaItemsController extends AdminController
         }
 
         $this->warmPoster($info);
+        if ($request->boolean('defer_upload')) {
+            return $this->backgroundSaved($info);
+        }
         $this->flashSaved($request, self::UPDATE_SUCCESS, $processingError ?? $this->externalLinkProblem($info), $info->status === 'processing');
         return redirect(route('digital_media.items.view'));
     }
@@ -397,7 +407,7 @@ class MediaItemsController extends AdminController
         ];
 
         $libraryPath = trim((string) $request->input('library_media_path', ''));
-        if (($data['source_type'] ?? '') === 'upload' && empty($data['raw_file_path']) && $libraryPath === '' && !$existing) {
+        if (($data['source_type'] ?? '') === 'upload' && empty($data['raw_file_path']) && $libraryPath === '' && !$existing && !$request->boolean('defer_upload')) {
             $rules['raw_file_path'] = 'required|string|max:500';
         }
 
@@ -411,8 +421,7 @@ class MediaItemsController extends AdminController
             : route('digital_media.items.add');
 
         if ($validator->fails()) {
-            $request->session()->flash('danger', $validator->messages());
-            return redirect($redirectRoute)->withInput();
+            return $this->inputError($request, $validator->messages(), $redirectRoute);
         }
 
         // Media picked from the file manager: copy it into the private vault and encrypt it
@@ -420,8 +429,7 @@ class MediaItemsController extends AdminController
         if (($data['source_type'] ?? '') === 'upload' && empty($data['raw_file_path']) && $libraryPath !== '') {
             $imported = MediaUpload::importLibraryMedia($libraryPath, config('digital_media.allowed_extensions', []));
             if ($imported === null) {
-                $request->session()->flash('danger', 'ملف الوسائط المختار من مدير الملفات غير موجود أو نوعه غير مدعوم.');
-                return redirect($redirectRoute)->withInput();
+                return $this->inputError($request, 'ملف الوسائط المختار من مدير الملفات غير موجود أو نوعه غير مدعوم.', $redirectRoute);
             }
             $data['raw_file_path'] = $imported;
         }
@@ -439,8 +447,7 @@ class MediaItemsController extends AdminController
             $data['thumbnail'] = null;
         } else {
             if (!$request->hasFile('thumbnail') && $thumbnailPath !== '' && !MediaUpload::isLibraryImage($thumbnailPath)) {
-                $request->session()->flash('danger', 'الصورة المختارة من مدير الملفات غير موجودة أو ليست صورة (JPG / PNG / WEBP / GIF).');
-                return redirect($redirectRoute)->withInput();
+                return $this->inputError($request, 'الصورة المختارة من مدير الملفات غير موجودة أو ليست صورة (JPG / PNG / WEBP / GIF).', $redirectRoute);
             }
             $imported = $request->hasFile('thumbnail')
                 ? MediaUpload::importFromRequest($request, 'thumbnail', 'uploads/digital_media', 'path', $existingThumb)
@@ -575,6 +582,73 @@ class MediaItemsController extends AdminController
             return;
         }
         ProcessEncryptedMediaJob::dispatchBackground($item->id, false, true);
+    }
+
+    /**
+     * The browser finished a background upload and now links that file to the saved item.
+     */
+    public function postAttach(Request $request)
+    {
+        try {
+            $id = Crypt::decrypt($request->input('id'));
+        } catch (DecryptException $e) {
+            return response()->json(['ok' => false, 'message' => 'تعذّر التعرف على المحتوى'], 422);
+        }
+
+        $item = MediaItem::find($id);
+        if (!$item) {
+            return response()->json(['ok' => false, 'message' => self::NOT_FOUND], 404);
+        }
+
+        $path = str_replace('\\', '/', trim((string) $request->input('path', '')));
+        $allowed = implode('|', array_map('preg_quote', config('digital_media.allowed_extensions', [])));
+        if ($allowed === '' || !preg_match('#^raw_media/media_[A-Za-z0-9_]+\.(' . $allowed . ')$#i', $path)) {
+            return response()->json(['ok' => false, 'message' => 'مسار الملف غير مقبول'], 422);
+        }
+        if (!Storage::disk('private')->exists($path)) {
+            return response()->json(['ok' => false, 'message' => 'الملف المرفوع غير موجود على السيرفر'], 422);
+        }
+
+        $previous = $item->raw_file_path;
+        $item->update([
+            'source_type' => 'upload',
+            'raw_file_path' => $path,
+            'hls_playlist_path' => null,
+            'encryption_key_path' => null,
+            'processing_error' => null,
+        ]);
+        if ($previous && $previous !== $path && Storage::disk('private')->exists($previous)) {
+            Storage::disk('private')->delete($previous);
+        }
+
+        $item = $item->fresh();
+        if (MediaPlayback::encryptionEnabled()) {
+            $this->startProcessing($item);
+        } else {
+            $this->publishDirect($item);
+        }
+
+        return response()->json(['ok' => true, 'status' => $item->fresh()->status]);
+    }
+
+    private function backgroundSaved(MediaItem $item)
+    {
+        return response()->json([
+            'ok' => true,
+            'id' => Crypt::encrypt($item->id),
+            'title' => $item->title_ar ?: $item->title_en,
+            'add_url' => route('digital_media.items.add'),
+        ]);
+    }
+
+    private function inputError(Request $request, $messages, string $redirectRoute)
+    {
+        if ($request->boolean('defer_upload')) {
+            $text = $messages instanceof \Illuminate\Support\MessageBag ? $messages->first() : (string) $messages;
+            return response()->json(['ok' => false, 'message' => $text ?: 'تعذّر حفظ البيانات'], 422);
+        }
+        $request->session()->flash('danger', $messages);
+        return redirect($redirectRoute)->withInput();
     }
 
     private function flashSaved(Request $request, string $successMessage, ?string $processingError, bool $background = false): void

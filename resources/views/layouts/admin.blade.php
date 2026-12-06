@@ -97,6 +97,7 @@
     <script src="{{ asset_v('assets/metronic/js/scripts.bundle.js') }}"></script>
     <script src="{{ asset_v('assets/admin/global/scripts/datatable-kt-menu-fix.js') }}"></script>
     @include('admin.partials.media-assets')
+    @include('admin.partials.media-upload-tray')
 
     @stack('scripts')
 </body>
