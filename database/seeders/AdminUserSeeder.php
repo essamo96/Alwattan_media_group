@@ -70,4 +70,5 @@ class AdminUserSeeder extends Seeder
         $this->command->info('  role     : ' . $role->name . ' (' . $permissions->count() . ' صلاحية)');
         $this->command->info('');
     }
+    
 }
