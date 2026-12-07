@@ -44,6 +44,10 @@
                 <i class="ki-duotone ki-magnifier fs-3 position-absolute ms-5"><span class="path1"></span><span class="path2"></span></i>
                 <input type="text" name="name" class="form-control form-control-solid w-200px ps-12 searchable" placeholder="بحث بالعنوان">
             </div>
+            <div class="d-flex align-items-center position-relative my-1">
+                <i class="ki-duotone ki-magnifier fs-3 position-absolute ms-5"><span class="path1"></span><span class="path2"></span></i>
+                <input type="text" name="subtitle" class="form-control form-control-solid w-220px ps-12 searchable" placeholder="بحث بالعنوان الفرعي">
+            </div>
             <select name="category_id" class="form-select form-select-solid w-200px searchable-select">
                 <option value="">كل التصنيفات</option>
                 @foreach($categories as $cat)
@@ -79,6 +83,7 @@
                     <th></th>
                     <th>الغلاف</th>
                     <th>العنوان</th>
+                    <th>العنوان الفرعي</th>
                     <th>التصنيف</th>
                     <th>النوع</th>
                     <th>المصدر</th>
@@ -95,6 +100,26 @@
 
 @section('modals')
 @include('layouts.partials.confirm-modal')
+<div id="media-preview-modal" class="modal fade" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <div>
+                    <h4 class="modal-title mb-0" id="media-preview-title">معاينة</h4>
+                    <div class="text-muted fs-7" id="media-preview-subtitle"></div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="إغلاق"></button>
+            </div>
+            <div class="modal-body p-0 bg-dark">
+                <div id="media-preview-stage" class="d-flex align-items-center justify-content-center" style="min-height:240px;">
+                    <video id="media-preview-video" class="d-none w-100" style="max-height:70vh;background:#000;" controls playsinline></video>
+                    <iframe id="media-preview-frame" class="d-none w-100 border-0" style="height:70vh;background:#000;" allow="autoplay; fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+                    <p id="media-preview-note" class="text-white text-center px-6 py-10 mb-0 d-none"></p>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
 @endsection
 
 @push('scripts')
@@ -145,6 +170,7 @@
 <link href="{{ asset_v('assets/metronic/plugins/custom/datatables/datatables.bundle.css') }}" rel="stylesheet" type="text/css" />
 <script src="{{ asset_v('assets/metronic/plugins/custom/datatables/datatables.bundle.js') }}"></script>
 <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.7/dist/hls.min.js"></script>
 <script>
 $(document).ready(function () {
     $.ajaxSetup({ headers: { 'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content') } });
@@ -171,6 +197,7 @@ $(document).ready(function () {
             url: "{{ route('digital_media.items.list') }}",
             data: function (d) {
                 d.name = $('input[name="name"]').val();
+                d.subtitle = $('input[name="subtitle"]').val();
                 d.category_id = $('select[name="category_id"]').val();
                 d.status = $('select[name="status"]').val();
                 d.hero_only = $('#hero_only').is(':checked') ? 1 : 0;
@@ -182,6 +209,7 @@ $(document).ready(function () {
             { data: "sort_handle", orderable: false, searchable: false, width: "40px" },
             { data: "thumbnail", orderable: false, searchable: false, width: "100px" },
             { data: "title_ar" },
+            { data: "subtitle", orderable: false },
             { data: "category" },
             { data: "media_type" },
             { data: "source_type" },
@@ -244,6 +272,72 @@ $(document).ready(function () {
     });
 
     $('.searchable, .searchable-select').on('input change', function (e) { e.preventDefault(); oTable.draw(); });
+
+    var previewHls = null;
+    function stopMediaPreview() {
+        if (previewHls) {
+            try { previewHls.destroy(); } catch (err) {}
+            previewHls = null;
+        }
+        var video = document.getElementById('media-preview-video');
+        if (video) {
+            video.pause();
+            video.removeAttribute('src');
+            video.load();
+            video.classList.add('d-none');
+        }
+        var frame = document.getElementById('media-preview-frame');
+        if (frame) {
+            frame.src = 'about:blank';
+            frame.classList.add('d-none');
+            frame.style.maxWidth = '';
+            frame.style.height = '70vh';
+        }
+        $('#media-preview-note').addClass('d-none').text('');
+    }
+    $('#media-preview-modal').on('hidden.bs.modal', stopMediaPreview);
+    $(document).on('click', '.media-preview', function () {
+        var url = $(this).attr('data-preview-url');
+        if (!url) return;
+        stopMediaPreview();
+        $('#media-preview-title').text('جاري التحميل…');
+        $('#media-preview-subtitle').text('');
+        bootstrap.Modal.getOrCreateInstance(document.getElementById('media-preview-modal')).show();
+        $.getJSON(url).done(function (data) {
+            $('#media-preview-title').text(data.title || 'معاينة');
+            $('#media-preview-subtitle').text(data.subtitle || '');
+            if (!data.ok || !data.url || data.kind === 'link' || data.kind === 'none') {
+                $('#media-preview-note').removeClass('d-none').text(data.message || 'لا تتوفر معاينة لهذا الوسيط.');
+                return;
+            }
+            if (data.kind === 'embed') {
+                var frame = document.getElementById('media-preview-frame');
+                frame.src = data.url;
+                if (data.orientation === 'portrait') {
+                    frame.style.maxWidth = '420px';
+                    frame.style.height = '74vh';
+                }
+                frame.classList.remove('d-none');
+                return;
+            }
+            var video = document.getElementById('media-preview-video');
+            video.classList.remove('d-none');
+            if (data.poster) video.poster = data.poster;
+            if (data.kind === 'hls' && window.Hls && Hls.isSupported()) {
+                previewHls = new Hls({ xhrSetup: function (xhr) { xhr.withCredentials = true; } });
+                previewHls.loadSource(data.url);
+                previewHls.attachMedia(video);
+                previewHls.on(Hls.Events.MANIFEST_PARSED, function () { video.play().catch(function () {}); });
+            } else {
+                if (data.mime) video.setAttribute('type', data.mime);
+                video.src = data.url;
+                video.play().catch(function () {});
+            }
+        }).fail(function () {
+            $('#media-preview-title').text('معاينة');
+            $('#media-preview-note').removeClass('d-none').text('تعذّر تحميل المعاينة.');
+        });
+    });
     $(document).on('click', ".delete", function () {
         $.post("{{ route('digital_media.items.delete') }}", { id: $("#delete_id").val() })
             .done(function (data) { toastr[data.status](data.message); oTable.draw(); });

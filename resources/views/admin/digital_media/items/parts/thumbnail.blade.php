@@ -1,3 +1,4 @@
+<div class="d-flex flex-column align-items-start gap-1">
 @if($url)
     <a href="{{ $edit }}" title="تعديل">
         <img src="{{ $url }}" alt="" class="rounded border" style="width:88px;height:56px;object-fit:cover;">
@@ -7,3 +8,5 @@
         بدون غلاف
     </a>
 @endif
+    <button type="button" class="btn btn-sm btn-light-primary py-1 px-2 media-preview" data-preview-url="{{ $preview }}">معاينة</button>
+</div>

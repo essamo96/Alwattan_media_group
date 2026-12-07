@@ -46,12 +46,13 @@ class MediaItemsController extends AdminController
     public function getList(Request $request)
     {
         $title = $request->get('name');
+        $subtitle = trim((string) $request->get('subtitle', ''));
         $status = $request->get('status');
         $categoryId = $request->get('category_id');
 
         $heroReady = Schema::hasColumn('media_items', 'show_in_hero_slider');
         $heroOnly = $heroReady && $request->boolean('hero_only');
-        $rows = (new MediaItem())->getSearch($title, $status, $categoryId, $heroOnly);
+        $rows = (new MediaItem())->getSearch($title, $status, $categoryId, $heroOnly, $subtitle !== '' ? $subtitle : null);
         $canOrder = auth()->user()->can('admin.digital_media_items.sort')
             || auth()->user()->can('admin.digital_media_items.edit');
 
@@ -67,6 +68,15 @@ class MediaItemsController extends AdminController
                 $html .= ' <span class="badge badge-light-warning ms-1" title="نُشر بدون تشفير أثناء تعطيل التشفير من الإعدادات">غير مشفّر</span>';
             }
             return $html;
+        });
+
+        $datatable->addColumn('subtitle', function ($row) {
+            $text = trim((string) ($row->hero_subtitle_ar ?? ''));
+            if ($text === '') {
+                return '<span class="text-muted">—</span>';
+            }
+
+            return '<span class="d-inline-block text-truncate" style="max-width:220px" title="' . e($text) . '">' . e($text) . '</span>';
         });
 
         $datatable->editColumn('category', function ($row) {
@@ -93,6 +103,7 @@ class MediaItemsController extends AdminController
             return view('admin.digital_media.items.parts.thumbnail', [
                 'url' => $row->thumbnail ? $row->thumbnailUrl() : null,
                 'edit' => route('digital_media.items.edit', ['id' => rawurlencode(Crypt::encrypt($row->id))]),
+                'preview' => route('digital_media.items.preview', ['id' => rawurlencode(Crypt::encrypt($row->id))]),
             ])->render();
         });
 
@@ -118,8 +129,59 @@ class MediaItemsController extends AdminController
             return view('admin.digital_media.items.parts.actions', ['id' => $row->id])->render();
         });
 
-        $datatable->rawColumns(['title_ar', 'status', 'thumbnail', 'sort_handle', 'ordering', 'actions']);
+        $datatable->rawColumns(['title_ar', 'subtitle', 'status', 'thumbnail', 'sort_handle', 'ordering', 'actions']);
         return $datatable->make(true);
+    }
+
+    /**
+     * Playable source for the list preview, opened in a modal on the same page.
+     */
+    public function preview(Request $request, $id)
+    {
+        try {
+            $id = Crypt::decrypt($id);
+        } catch (DecryptException $e) {
+            return response()->json(['ok' => false, 'message' => self::NOT_FOUND], 404);
+        }
+
+        $item = MediaItem::find($id);
+        if (!$item) {
+            return response()->json(['ok' => false, 'message' => self::NOT_FOUND], 404);
+        }
+
+        $payload = [
+            'ok' => true,
+            'title' => $item->title_ar ?: $item->title_en ?: '',
+            'subtitle' => trim((string) ($item->hero_subtitle_ar ?? '')),
+            'media_type' => $item->media_type,
+            'kind' => 'none',
+            'url' => null,
+            'mime' => null,
+            'poster' => $item->thumbnail ? $item->thumbnailUrl() : null,
+            'orientation' => 'landscape',
+        ];
+
+        if ($stream = MediaPlayback::stream($item)) {
+            $payload['kind'] = $stream['type'];
+            $payload['url'] = $stream['type'] === 'hls' ? ($stream['playlist'] ?? null) : ($stream['file'] ?? null);
+            $payload['mime'] = $stream['mime'] ?? null;
+        } elseif ($item->source_type === 'external' && $item->external_url) {
+            $ext = MediaPlayback::external($item->external_url);
+            $payload['kind'] = $ext['kind'];
+            $payload['url'] = $ext['url'];
+            $payload['mime'] = $ext['mime'] ?? null;
+            $payload['orientation'] = $ext['orientation'] ?? 'landscape';
+        }
+
+        if (!$payload['url'] || $payload['kind'] === 'none') {
+            $payload['ok'] = false;
+            $payload['message'] = 'لا تتوفر معاينة بعد. تظهر المعاينة بعد نشر الملف أو عند وجود رابط خارجي صالح.';
+        } elseif ($payload['kind'] === 'link') {
+            $payload['ok'] = false;
+            $payload['message'] = 'هذا الرابط لا يُشغَّل داخل الصفحة. يمكن فتحه من شاشة التعديل.';
+        }
+
+        return response()->json($payload)->header('Cache-Control', 'no-store, private');
     }
 
     public function getAdd()

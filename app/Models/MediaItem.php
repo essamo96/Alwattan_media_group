@@ -159,7 +159,7 @@ class MediaItem extends Model
             ->orderByDesc('id');
     }
 
-    public function getSearch($title = null, $status = null, $categoryId = null, bool $heroOnly = false)
+    public function getSearch($title = null, $status = null, $categoryId = null, bool $heroOnly = false, $subtitle = null)
     {
         return $this->newQuery()
             ->with(['category', 'tags'])
@@ -168,6 +168,9 @@ class MediaItem extends Model
                     $inner->where('title_ar', 'like', '%' . $title . '%')
                         ->orWhere('title_en', 'like', '%' . $title . '%');
                 });
+            })
+            ->when($subtitle, function ($q) use ($subtitle) {
+                $q->where('hero_subtitle_ar', 'like', '%' . $subtitle . '%');
             })
             ->when($status, fn ($q) => $q->where('status', $status))
             ->when($categoryId, fn ($q) => $q->where('category_id', $categoryId))
