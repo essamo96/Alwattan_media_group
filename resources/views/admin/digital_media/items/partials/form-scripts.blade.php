@@ -228,7 +228,7 @@
             maxChunkRetries: 75,
             chunkRetryInterval: 4000,
             xhrTimeout: 180000,
-            permanentErrors: [400, 403, 404, 415, 419, 422, 500, 501],
+            permanentErrors: [400, 403, 404, 415, 419, 422, 501],
             throttleProgressCallbacks: 1,
             maxFiles: 1,
             headers: {
