@@ -21,17 +21,20 @@ class MediaChunkUploadController extends AdminController
     /**
      * Receive resumable chunks into storage/app/private/raw_media.
      */
+    public function status(Request $request)
+    {
+        $this->releaseSession($request);
+        [$status, $body] = ResumableUpload::probe($request);
+
+        return response()->json($body, $status);
+    }
+
     public function upload(Request $request)
     {
         // A chunk (and especially merging a large file on the last chunk) can take longer
         // than a page load. PHP locks the session for the whole request, so opening the
         // add page in the same browser waits until nginx returns 504. Auth is already done.
-        if ($request->hasSession() && $request->session()->isStarted()) {
-            $request->session()->save();
-        }
-        if (function_exists('session_write_close')) {
-            @session_write_close();
-        }
+        $this->releaseSession($request);
 
         // Parallel chunks create the same folder at once. On the losing request PHP warns
         // "mkdir(): File exists" and Laravel turns that warning into an exception, which
@@ -64,12 +67,7 @@ class MediaChunkUploadController extends AdminController
      */
     public function direct(Request $request)
     {
-        if ($request->hasSession() && $request->session()->isStarted()) {
-            $request->session()->save();
-        }
-        if (function_exists('session_write_close')) {
-            @session_write_close();
-        }
+        $this->releaseSession($request);
         @set_time_limit(0);
 
         try {
@@ -134,9 +132,12 @@ class MediaChunkUploadController extends AdminController
         $chunk = ResumableUpload::chunkBytes();
         $php['upload_chunk'] = round($chunk / 1048576, 1) . ' MB';
         $php['parallel_uploads'] = ResumableUpload::parallelUploads();
-        if ($chunk < 4 * 1048576) {
-            $problems[] = 'حد PHP الحالي لا يسمح إلا بجزء رفع ' . $php['upload_chunk']
-                . '. ارفع upload_max_filesize و post_max_size إلى 64M على الأقل من إعدادات PHP في لوحة الاستضافة حتى يُرسل الملف بأجزاء أكبر وعلى سرعة الإنترنت.';
+        $phpLimits = array_filter([
+            ResumableUpload::iniBytes('upload_max_filesize'),
+            ResumableUpload::iniBytes('post_max_size'),
+        ]);
+        if ($phpLimits && min($phpLimits) < 3 * 1048576) {
+            $problems[] = 'حد PHP الحالي أصغر من جزء الرفع. ارفع upload_max_filesize و post_max_size إلى 64M على الأقل من إعدادات PHP في لوحة الاستضافة.';
         }
 
         // latest errors in the Laravel log (message line only, no stack traces)
@@ -168,6 +169,16 @@ class MediaChunkUploadController extends AdminController
             'recent_errors' => $errors,
             'note' => 'مساحة القرص وعدد الملفات (Inodes) المسموح بهما في الاستضافة يظهران في لوحة Hostinger ← Hosting ← Dashboard/Usage',
         ], 200, [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT);
+    }
+
+    private function releaseSession(Request $request): void
+    {
+        if ($request->hasSession() && $request->session()->isStarted()) {
+            $request->session()->save();
+        }
+        if (function_exists('session_write_close')) {
+            @session_write_close();
+        }
     }
 
     /** @return array{files:int, bytes:int, size:string} */

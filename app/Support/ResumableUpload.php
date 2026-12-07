@@ -26,18 +26,8 @@ class ResumableUpload
         $ceiling = min($limits);
 
         $room = $ceiling - (256 * 1024);
-        if ($room >= 80 * 1048576) {
-            return 32 * 1048576;
-        }
-        if ($room >= 20 * 1048576) {
-            return 16 * 1048576;
-        }
-        if ($room >= 10 * 1048576) {
-            return 8 * 1048576;
-        }
-        if ($room >= 5 * 1048576) {
-            return 4 * 1048576;
-        }
+        // A 32MB part on a slow or dropping line hits the browser timeout and
+        // restarts. Two-megabyte parts finish and keep the bytes already sent.
         if ($room >= 2 * 1048576) {
             return 2 * 1048576;
         }
@@ -47,12 +37,7 @@ class ResumableUpload
 
     public static function parallelUploads(): int
     {
-        $chunk = self::chunkBytes();
-        if ($chunk >= 16 * 1048576) {
-            return 4;
-        }
-
-        return $chunk >= 4 * 1048576 ? 3 : 2;
+        return 2;
     }
 
     /**
@@ -107,6 +92,44 @@ class ResumableUpload
             'k' => $number << 10,
             default => $number,
         };
+    }
+
+    /**
+     * Cheap check used before a chunk is sent again. 200 means the bytes are
+     * already stored. 204 means the browser should send them.
+     *
+     * @return array{0:int,1:array<string,mixed>}
+     */
+    public static function probe(Request $request): array
+    {
+        $chunkNumber = (int) $request->input('resumableChunkNumber', 0);
+        $chunkSize = (int) $request->input('resumableChunkSize', 0);
+        $identifier = preg_replace('/[^A-Za-z0-9_-]/', '', (string) $request->input('resumableIdentifier'));
+        if (!is_string($identifier) || $identifier === '' || strlen($identifier) > 120 || $chunkNumber < 1) {
+            return [204, ['present' => false]];
+        }
+
+        $dir = self::root() . DIRECTORY_SEPARATOR . $identifier;
+        if (!is_dir($dir)) {
+            return [204, ['present' => false]];
+        }
+
+        $meta = self::readMeta($dir);
+        $relative = (string) ($meta['relative'] ?? '');
+        if ($relative !== '' && self::isSafeRelative($relative) && is_file(storage_path('app/private/' . $relative))) {
+            return [200, self::doneBody($meta) + ['present' => true]];
+        }
+
+        $storedSize = (int) ($meta['chunk_size'] ?? 0);
+        if ($storedSize > 0 && $chunkSize > 0 && $storedSize !== $chunkSize) {
+            return [204, ['present' => false]];
+        }
+
+        if ($chunkNumber < (int) $meta['next']) {
+            return [200, ['present' => true]];
+        }
+
+        return [204, ['present' => false]];
     }
 
     /**
@@ -165,9 +188,22 @@ class ResumableUpload
         try {
             $meta = self::readMeta($dir);
             $relative = (string) ($meta['relative'] ?? '');
-            if ($relative !== '' && self::isSafeRelative($relative) && is_file(storage_path('app/private/' . $relative))) {
+            $finalized = $relative !== '' && self::isSafeRelative($relative) && is_file(storage_path('app/private/' . $relative));
+            if ($finalized) {
                 return [200, self::doneBody($meta)];
             }
+
+            $incomingSize = (int) $request->input('resumableChunkSize', 0);
+            $storedSize = (int) ($meta['chunk_size'] ?? 0);
+            if ($storedSize > 0 && $incomingSize > 0 && $storedSize !== $incomingSize) {
+                self::resetPartial($dir);
+                $meta = ['next' => 1, 'size' => 0, 'chunk_size' => $incomingSize];
+                self::writeMeta($dir, $meta);
+            } elseif ($incomingSize > 0 && $storedSize === 0) {
+                $meta['chunk_size'] = $incomingSize;
+                self::writeMeta($dir, $meta);
+            }
+
             if ($chunkNumber < (int) $meta['next']) {
                 if ((int) $meta['next'] > $totalChunks) {
                     return self::appendAndMaybeFinish($dir, $chunkNumber, $totalChunks, $totalSize, $extension, $originalName);
@@ -349,6 +385,16 @@ class ResumableUpload
         $relative = trim((string) config('chunk-upload.storage.chunks', 'chunks'), '/\\');
 
         return storage_path('app/' . ($relative !== '' ? $relative : 'chunks'));
+    }
+
+    private static function resetPartial(string $dir): void
+    {
+        foreach (glob($dir . DIRECTORY_SEPARATOR . '*') ?: [] as $item) {
+            if (!is_file($item) || basename($item) === '.lock') {
+                continue;
+            }
+            @unlink($item);
+        }
     }
 
     private static function clearStale(): void

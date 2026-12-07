@@ -225,9 +225,37 @@
             chunkSize: {{ \App\Support\ResumableUpload::chunkBytes() }},
             simultaneousUploads: {{ \App\Support\ResumableUpload::parallelUploads() }},
             testChunks: false,
+            preprocess: function (chunk) {
+                var params = [
+                    'resumableChunkNumber=' + (chunk.offset + 1),
+                    'resumableChunkSize=' + chunk.getOpt('chunkSize'),
+                    'resumableCurrentChunkSize=' + (chunk.endByte - chunk.startByte),
+                    'resumableTotalSize=' + chunk.fileObjSize,
+                    'resumableIdentifier=' + encodeURIComponent(chunk.fileObj.uniqueIdentifier),
+                    'resumableFilename=' + encodeURIComponent(chunk.fileObj.fileName || ''),
+                    'resumableTotalChunks=' + chunk.fileObj.chunks.length
+                ];
+                var xhr = new XMLHttpRequest();
+                xhr.open('GET', "{{ route('digital_media.upload.probe') }}" + '?' + params.join('&'));
+                xhr.withCredentials = true;
+                xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+                xhr.setRequestHeader('Accept', 'application/json');
+                xhr.onload = function () {
+                    var body = {};
+                    try { body = JSON.parse(xhr.responseText || '{}'); } catch (e) {}
+                    if (xhr.status === 200 && body && (body.present || body.path)) {
+                        chunk.callback('success', xhr.responseText);
+                        chunk.resumableObj.uploadNextChunk();
+                        return;
+                    }
+                    chunk.preprocessFinished();
+                };
+                xhr.onerror = function () { chunk.preprocessFinished(); };
+                xhr.send();
+            },
             maxChunkRetries: 75,
             chunkRetryInterval: 4000,
-            xhrTimeout: 180000,
+            xhrTimeout: 0,
             permanentErrors: [400, 403, 404, 415, 419, 422, 501],
             throttleProgressCallbacks: 1,
             maxFiles: 1,
@@ -357,6 +385,8 @@
         });
         r.on('fileProgress', function (file) {
             setProgress(Math.floor(file.progress() * 100));
+            $('#upload-status').removeClass('text-danger text-success text-warning').addClass('text-primary')
+                .text('جاري رفع هذا الملف إلى السيرفر. انتظر اكتماله، ولا تختر ملفاً آخر.');
         });
         r.on('fileRetry', function () {
             $('#upload-status').removeClass('text-success text-danger').addClass('text-warning')
