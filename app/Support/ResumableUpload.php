@@ -14,6 +14,9 @@ use Illuminate\Support\Str;
  */
 class ResumableUpload
 {
+    /** One video, weak link: keep going up to 5 GiB. */
+    public const MAX_BYTES = 5368709120;
+
     public static function chunkBytes(): int
     {
         $limits = array_filter([
@@ -37,7 +40,8 @@ class ResumableUpload
 
     public static function parallelUploads(): int
     {
-        return 2;
+        // One chunk at a time. Two at once on a weak line makes both stall.
+        return 1;
     }
 
     /**
@@ -95,6 +99,48 @@ class ResumableUpload
     }
 
     /**
+     * One small request before a large upload. Tells the browser the first
+     * chunk that is still missing, so a 300MB or 5GB file on a weak line
+     * continues instead of sending the whole file again.
+     *
+     * @return array{0:int,1:array<string,mixed>}
+     */
+    public static function resume(Request $request): array
+    {
+        $identifier = preg_replace('/[^A-Za-z0-9_-]/', '', (string) $request->input('resumableIdentifier'));
+        $chunkSize = (int) $request->input('resumableChunkSize', 0);
+        $totalChunks = (int) $request->input('resumableTotalChunks', 0);
+        if (!is_string($identifier) || $identifier === '' || strlen($identifier) > 120) {
+            return [200, ['next' => 1, 'received' => 0]];
+        }
+
+        $dir = self::root() . DIRECTORY_SEPARATOR . $identifier;
+        if (!is_dir($dir)) {
+            return [200, ['next' => 1, 'received' => 0]];
+        }
+
+        $meta = self::readMeta($dir);
+        $storedSize = (int) ($meta['chunk_size'] ?? 0);
+        if ($storedSize > 0 && $chunkSize > 0 && $storedSize !== $chunkSize) {
+            return [200, ['next' => 1, 'received' => 0]];
+        }
+
+        $relative = (string) ($meta['relative'] ?? '');
+        if ($relative !== '' && self::isSafeRelative($relative) && is_file(storage_path('app/private/' . $relative))) {
+            $body = self::doneBody($meta);
+            $body['next'] = $totalChunks > 0 ? $totalChunks + 1 : (int) $meta['next'];
+            $body['received'] = (int) $meta['size'];
+
+            return [200, $body];
+        }
+
+        return [200, [
+            'next' => (int) $meta['next'],
+            'received' => (int) $meta['size'],
+        ]];
+    }
+
+    /**
      * Cheap check used before a chunk is sent again. 200 means the bytes are
      * already stored. 204 means the browser should send them.
      *
@@ -147,6 +193,9 @@ class ResumableUpload
         $totalChunks = (int) $request->input('resumableTotalChunks', 1);
         $chunkNumber = (int) $request->input('resumableChunkNumber', 1);
         $totalSize = (int) $request->input('resumableTotalSize', 0);
+        if ($totalSize > self::MAX_BYTES) {
+            return [422, ['done' => false, 'message' => 'الحد الأعلى للملف 5 جيجابايت']];
+        }
         if ($totalChunks < 1 || $totalChunks > 100000 || $chunkNumber < 1 || $chunkNumber > $totalChunks) {
             return [422, ['done' => false, 'message' => 'Invalid upload']];
         }
@@ -403,7 +452,7 @@ class ResumableUpload
         if (!is_dir($root)) {
             return;
         }
-        $before = time() - 6 * 3600;
+        $before = time() - 48 * 3600;
         $removed = 0;
         foreach (new \DirectoryIterator($root) as $entry) {
             if ($entry->isDot() || $entry->getMTime() >= $before) {

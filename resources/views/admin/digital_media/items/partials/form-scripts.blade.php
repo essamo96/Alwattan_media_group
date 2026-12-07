@@ -225,36 +225,22 @@
             chunkSize: {{ \App\Support\ResumableUpload::chunkBytes() }},
             simultaneousUploads: {{ \App\Support\ResumableUpload::parallelUploads() }},
             testChunks: false,
-            preprocess: function (chunk) {
-                var params = [
-                    'resumableChunkNumber=' + (chunk.offset + 1),
-                    'resumableChunkSize=' + chunk.getOpt('chunkSize'),
-                    'resumableCurrentChunkSize=' + (chunk.endByte - chunk.startByte),
-                    'resumableTotalSize=' + chunk.fileObjSize,
-                    'resumableIdentifier=' + encodeURIComponent(chunk.fileObj.uniqueIdentifier),
-                    'resumableFilename=' + encodeURIComponent(chunk.fileObj.fileName || ''),
-                    'resumableTotalChunks=' + chunk.fileObj.chunks.length
-                ];
-                var xhr = new XMLHttpRequest();
-                xhr.open('GET', "{{ route('digital_media.upload.probe') }}" + '?' + params.join('&'));
-                xhr.withCredentials = true;
-                xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
-                xhr.setRequestHeader('Accept', 'application/json');
-                xhr.onload = function () {
-                    var body = {};
-                    try { body = JSON.parse(xhr.responseText || '{}'); } catch (e) {}
-                    if (xhr.status === 200 && body && (body.present || body.path)) {
-                        chunk.callback('success', xhr.responseText);
-                        chunk.resumableObj.uploadNextChunk();
-                        return;
-                    }
-                    chunk.preprocessFinished();
-                };
-                xhr.onerror = function () { chunk.preprocessFinished(); };
-                xhr.send();
+            maxFileSize: {{ \App\Support\ResumableUpload::MAX_BYTES }},
+            maxFileSizeErrorCallback: function () {
+                failUpload('الحد الأعلى للملف 5 جيجابايت');
             },
-            maxChunkRetries: 75,
-            chunkRetryInterval: 4000,
+            generateUniqueIdentifier: function (file) {
+                var raw = String((file && file.name) || 'file');
+                var hash = 0;
+                var i;
+                for (i = 0; i < raw.length; i++) {
+                    hash = ((hash << 5) - hash + raw.charCodeAt(i)) | 0;
+                }
+                var name = raw.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
+                return String(file.size) + '-' + (hash >>> 0).toString(16) + (name ? ('-' + name) : '');
+            },
+            maxChunkRetries: 200,
+            chunkRetryInterval: 3000,
             xhrTimeout: 0,
             permanentErrors: [400, 403, 404, 415, 419, 422, 501],
             throttleProgressCallbacks: 1,
@@ -269,10 +255,16 @@
         }
     }
 
-    function setProgress(pct) {
+    function formatSize(bytes) {
+        bytes = Math.max(0, Number(bytes) || 0);
+        if (bytes >= 1073741824) return (bytes / 1073741824).toFixed(2) + ' جيجابايت';
+        return (bytes / 1048576).toFixed(1) + ' ميغابايت';
+    }
+
+    function setProgress(pct, loaded, total) {
         $('#upload-progress-wrap').removeClass('d-none');
         $('#upload-progress-bar').css('width', pct + '%').attr('aria-valuenow', pct);
-        $('#upload-progress-text').text(pct + '%');
+        $('#upload-progress-text').text(total ? (pct + '% — ' + formatSize(loaded) + ' من ' + formatSize(total)) : (pct + '%'));
     }
 
     function setBusy(on) {
@@ -375,18 +367,59 @@
     }
 
     if (r) {
+        function markReceived(file, next) {
+            var i;
+            var chunk;
+            for (i = 0; i < file.chunks.length; i++) {
+                chunk = file.chunks[i];
+                if ((chunk.offset + 1) >= next) break;
+                chunk.tested = true;
+                chunk.preprocessState = 2;
+                chunk.xhr = { readyState: 4, status: 200, responseText: '' };
+            }
+        }
         r.on('fileAdded', function (file) {
             if (!chunking) {
                 try { r.removeFile(file); } catch (e) {}
                 return;
             }
             if (file.file) previewFile(file.file);
-            r.upload();
+            var params = [
+                'resumableIdentifier=' + encodeURIComponent(file.uniqueIdentifier),
+                'resumableChunkSize=' + r.getOpt('chunkSize'),
+                'resumableTotalChunks=' + file.chunks.length,
+                'resumableTotalSize=' + file.size
+            ];
+            var xhr = new XMLHttpRequest();
+            xhr.open('GET', @json(route('digital_media.upload.probe')) + '?' + params.join('&'));
+            xhr.withCredentials = true;
+            xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+            xhr.setRequestHeader('Accept', 'application/json');
+            xhr.onload = function () {
+                var body = {};
+                try { body = JSON.parse(xhr.responseText || '{}'); } catch (e) {}
+                if (xhr.status === 200 && body.path) {
+                    finishUpload(body);
+                    return;
+                }
+                var next = parseInt(body.next, 10) || 1;
+                if (next > 1) markReceived(file, next);
+                var loaded = Math.round(file.progress() * file.size);
+                setProgress(Math.floor(file.progress() * 100), loaded, file.size);
+                $('#upload-status').removeClass('text-danger text-success text-warning').addClass('text-primary')
+                    .text(next > 1
+                        ? ('استئناف الرفع من ' + formatSize(loaded) + ' — الجزء الذي وصل يبقى')
+                        : 'جاري رفع الملف على أجزاء صغيرة. إذا انقطع الإنترنت يُكمل وحده.');
+                r.upload();
+            };
+            xhr.onerror = function () { r.upload(); };
+            xhr.send();
         });
         r.on('fileProgress', function (file) {
-            setProgress(Math.floor(file.progress() * 100));
+            var loaded = Math.round(file.progress() * file.size);
+            setProgress(Math.floor(file.progress() * 100), loaded, file.size);
             $('#upload-status').removeClass('text-danger text-success text-warning').addClass('text-primary')
-                .text('جاري رفع هذا الملف إلى السيرفر. انتظر اكتماله، ولا تختر ملفاً آخر.');
+                .text('جاري الرفع ' + formatSize(loaded) + ' من ' + formatSize(file.size) + '. لا تختر ملفاً آخر.');
         });
         r.on('fileRetry', function () {
             $('#upload-status').removeClass('text-success text-danger').addClass('text-warning')

@@ -24,7 +24,7 @@ class MediaChunkUploadController extends AdminController
     public function status(Request $request)
     {
         $this->releaseSession($request);
-        [$status, $body] = ResumableUpload::probe($request);
+        [$status, $body] = ResumableUpload::resume($request);
 
         return response()->json($body, $status);
     }
@@ -156,7 +156,7 @@ class MediaChunkUploadController extends AdminController
         }
 
         if (($usage['chunks (أجزاء الرفع)']['bytes'] ?? 0) > 500 * 1048576) {
-            $problems[] = 'أجزاء رفع قديمة غير مكتملة تشغل ' . $usage['chunks (أجزاء الرفع)']['size'] . ' — تُحذف تلقائياً عند بدء رفع جديد (الأقدم من 6 ساعات)';
+            $problems[] = 'أجزاء رفع قديمة غير مكتملة تشغل ' . $usage['chunks (أجزاء الرفع)']['size'] . ' — تُحذف تلقائياً عند بدء رفع جديد (الأقدم من 48 ساعة)';
         }
 
         return response()->json([
