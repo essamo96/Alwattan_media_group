@@ -294,78 +294,25 @@
         chunking = false;
     };
 
-    function startChunked(file) {
-        if (chunking) return;
-        if (!r) {
-            failUpload('حجم الملف أكبر مما يقبله السيرفر في طلب واحد، وتعذّر تقسيمه.');
-            return;
-        }
-        chunking = true;
-        var previous = currentXhr;
-        currentXhr = null;
-        if (previous) {
-            try { previous.abort(); } catch (e) {}
-        }
-        $('#upload-status').removeClass('text-danger text-success').addClass('text-primary')
-            .text('يُرفع هذا الملف على الصفحة نفسها. انتظر اكتماله قبل الحفظ أو اختيار ملف آخر.');
-        try { r.cancel(); } catch (e) {}
-        r.addFile(file);
-    }
-
-    function startDirect(file) {
-        var xhr = new XMLHttpRequest();
-        currentXhr = xhr;
-        var data = new FormData();
-        data.append('_token', token);
-        data.append('file', file, file.name);
-        xhr.open('POST', @json(route('digital_media.upload.direct')));
-        xhr.withCredentials = true;
-        xhr.setRequestHeader('X-CSRF-TOKEN', token);
-        xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
-        xhr.setRequestHeader('Accept', 'application/json');
-        xhr.upload.onprogress = function (ev) {
-            if (!ev.lengthComputable || !ev.total) return;
-            setProgress(Math.floor(ev.loaded / ev.total * 100));
-        };
-        xhr.onload = function () {
-            if (currentXhr !== xhr) return;
-            var res = {};
-            try { res = JSON.parse(xhr.responseText || '{}'); } catch (e) {}
-            if ((xhr.status === 413 || xhr.status === 0) && !chunking) {
-                startChunked(file);
-                return;
-            }
-            if (xhr.status >= 200 && xhr.status < 300 && res.path) {
-                finishUpload(res);
-                return;
-            }
-            failUpload(res.message ? ('خطأ في الرفع: ' + res.message) : 'تعذّر رفع الملف');
-        };
-        xhr.onerror = function () {
-            if (currentXhr !== xhr) return;
-            if (!chunking) startChunked(file);
-            else failUpload('انقطع الاتصال أثناء الرفع');
-        };
-        xhr.onabort = function () {
-            if (currentXhr === xhr) currentXhr = null;
-        };
-        xhr.send(data);
-    }
-
     function begin(file) {
         if (!file) return;
         if (uploading) {
             if (window.toastr) toastr.info('يتم رفع ملف الآن. انتظر اكتماله، المحتوى يُرفع واحداً في كل مرة.');
             return;
         }
-        chunking = false;
+        if (!r) {
+            failUpload('المتصفح لا يدعم رفع هذا الملف.');
+            return;
+        }
         previewFile(file);
         $('#raw_file_path').val('');
         setProgress(0);
         $('#upload-status').removeClass('text-danger text-success text-warning').addClass('text-primary')
-            .text('جاري رفع الملف مباشرة إلى السيرفر…');
+            .text('جاري رفع هذا الملف إلى السيرفر. انتظر اكتماله، ولا تختر ملفاً آخر.');
         setBusy(true);
-        startDirect(file);
+        chunking = true;
+        try { r.cancel(); } catch (e) {}
+        r.addFile(file);
     }
 
     var fileInput = document.createElement('input');

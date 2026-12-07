@@ -26,6 +26,9 @@ class ResumableUpload
         $ceiling = min($limits);
 
         $room = $ceiling - (256 * 1024);
+        if ($room >= 80 * 1048576) {
+            return 32 * 1048576;
+        }
         if ($room >= 20 * 1048576) {
             return 16 * 1048576;
         }
@@ -44,7 +47,12 @@ class ResumableUpload
 
     public static function parallelUploads(): int
     {
-        return self::chunkBytes() >= 4 * 1048576 ? 3 : 2;
+        $chunk = self::chunkBytes();
+        if ($chunk >= 16 * 1048576) {
+            return 4;
+        }
+
+        return $chunk >= 4 * 1048576 ? 3 : 2;
     }
 
     /**

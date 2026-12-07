@@ -9,7 +9,7 @@
     $error = ($status === 'failed' && !empty($error ?? null)) ? $error : null;
 @endphp
 @if(!empty($awaiting))
-<span class="badge badge-light-info">يرفع في الخلفية</span>
+<span class="badge badge-light-info">بانتظار رفع الملف</span>
 @else
 <span class="badge {{ $meta['class'] }}" @if($error) title="{{ $error }}" @endif>{{ $meta['label'] }}</span>
 @endif
