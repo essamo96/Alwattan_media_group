@@ -214,6 +214,7 @@
     var uploading = false;
     var chunking = false;
     var currentXhr = null;
+    var uploadStarted = 0;
     var $submit = $('#media-item-form').find('[type="submit"]');
 
     var r = null;
@@ -261,10 +262,16 @@
         return (bytes / 1048576).toFixed(1) + ' ميغابايت';
     }
 
+    function rateLabel(loaded) {
+        var seconds = uploadStarted ? (Date.now() - uploadStarted) / 1000 : 0;
+        if (seconds < 2 || !loaded) return '';
+        return ' — ' + formatSize(loaded / seconds) + '/ث';
+    }
+
     function setProgress(pct, loaded, total) {
         $('#upload-progress-wrap').removeClass('d-none');
         $('#upload-progress-bar').css('width', pct + '%').attr('aria-valuenow', pct);
-        $('#upload-progress-text').text(total ? (pct + '% — ' + formatSize(loaded) + ' من ' + formatSize(total)) : (pct + '%'));
+        $('#upload-progress-text').text(total ? (pct + '% — ' + formatSize(loaded) + ' من ' + formatSize(total) + rateLabel(loaded)) : (pct + '%'));
     }
 
     function setBusy(on) {
@@ -326,6 +333,7 @@
         }
         previewFile(file);
         $('#raw_file_path').val('');
+        uploadStarted = Date.now();
         setProgress(0);
         $('#upload-status').removeClass('text-danger text-success text-warning').addClass('text-primary')
             .text('جاري رفع هذا الملف إلى السيرفر. انتظر اكتماله، ولا تختر ملفاً آخر.');
@@ -409,7 +417,7 @@
                 $('#upload-status').removeClass('text-danger text-success text-warning').addClass('text-primary')
                     .text(next > 1
                         ? ('استئناف الرفع من ' + formatSize(loaded) + ' — الجزء الذي وصل يبقى')
-                        : 'جاري رفع الملف على أجزاء صغيرة. إذا انقطع الإنترنت يُكمل وحده.');
+                        : 'جاري الرفع. إذا انقطع الإنترنت يُكمل وحده.');
                 r.upload();
             };
             xhr.onerror = function () { r.upload(); };

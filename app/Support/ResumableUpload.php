@@ -29,8 +29,12 @@ class ResumableUpload
         $ceiling = min($limits);
 
         $room = $ceiling - (256 * 1024);
-        // A 32MB part on a slow or dropping line hits the browser timeout and
-        // restarts. Two-megabyte parts finish and keep the bytes already sent.
+        // 8MB parts: few enough requests to stay near line speed, small enough
+        // that a drop loses one part and the rest is kept. 32MB parts were
+        // timing out and restarting, which made the bar look stuck.
+        if ($room >= 8 * 1048576) {
+            return 8 * 1048576;
+        }
         if ($room >= 2 * 1048576) {
             return 2 * 1048576;
         }
@@ -40,8 +44,9 @@ class ResumableUpload
 
     public static function parallelUploads(): int
     {
-        // One chunk at a time. Two at once on a weak line makes both stall.
-        return 1;
+        // Two streams fill a slow, high-latency line. Four large parts were
+        // slower because they stalled and retried.
+        return 2;
     }
 
     /**

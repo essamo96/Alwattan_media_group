@@ -95,7 +95,7 @@
                                     <button type="button" class="btn btn-sm btn-primary" id="resumable-browse">اختيار ملف</button>
                                     <div id="upload-unsupported" class="d-none text-danger mt-3">المتصفح لا يدعم الرفع المجزّأ</div>
                                     <div class="mt-3" id="upload-filename"></div>
-                                    <div class="form-text">ملف واحد حتى 5 جيجابايت، على أجزاء صغيرة. إذا انقطع الإنترنت الضعيف تُكمل الأجزاء المتبقية ولا يُعاد ما وصل. انتظر اكتمال الشريط ثم احفظ.</div>
+                                    <div class="form-text">اختر ملفاً واحداً حتى 5 جيجابايت وانتظر الشريط. الأجزاء أكبر ليصل أسرع، وإذا انقطع الإنترنت يكمل من حيث توقف ثم احفظ.</div>
                                     <div id="upload-progress-wrap" class="d-none mt-4">
                                         <div class="progress h-20px">
                                             <div id="upload-progress-bar" class="progress-bar progress-bar-striped progress-bar-animated bg-primary" role="progressbar" style="width:0%" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
