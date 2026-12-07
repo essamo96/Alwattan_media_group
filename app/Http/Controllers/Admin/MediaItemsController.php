@@ -519,16 +519,12 @@ class MediaItemsController extends AdminController
             $disk->deleteDirectory($hlsDir);
         }
 
-        $data = [
+        $item->update([
             'status' => 'published',
             'processing_error' => null,
             'hls_playlist_path' => null,
             'encryption_key_path' => null,
-        ];
-        if (!(int) $item->duration && ($probed = ProcessEncryptedMediaJob::probeStoredDuration($item->raw_file_path))) {
-            $data['duration'] = $probed;
-        }
-        $item->update($data);
+        ]);
 
         // fast start: plain chunks when FFmpeg is available (the original plays meanwhile)
         $this->chunkPlain($item->fresh());

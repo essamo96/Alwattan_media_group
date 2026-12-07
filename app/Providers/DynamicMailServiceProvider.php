@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Models\MailSetting;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\ServiceProvider;
@@ -15,12 +16,14 @@ class DynamicMailServiceProvider extends ServiceProvider
     public function boot(): void
     {
         try {
-            if (!Schema::hasTable('mail_settings')) {
-                return;
-            }
+            $settings = Cache::remember('mail_settings.active', 600, function () {
+                if (!Schema::hasTable('mail_settings')) {
+                    return false;
+                }
 
-            $settings = MailSetting::active();
-            if (!$settings || empty($settings->username)) {
+                return MailSetting::active() ?: false;
+            });
+            if (!$settings instanceof MailSetting || empty($settings->username)) {
                 return;
             }
 

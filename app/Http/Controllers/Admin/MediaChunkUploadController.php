@@ -2,12 +2,8 @@
 
 namespace App\Http\Controllers\Admin;
 
-use App\Support\MediaUpload;
+use App\Support\ResumableUpload;
 use Illuminate\Http\Request;
-use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Str;
-use Pion\Laravel\ChunkUpload\Handler\HandlerFactory;
-use Pion\Laravel\ChunkUpload\Receiver\FileReceiver;
 
 class MediaChunkUploadController extends AdminController
 {
@@ -15,6 +11,11 @@ class MediaChunkUploadController extends AdminController
     {
         parent::__construct();
         parent::$data['active_menu'] = 'digital_media_items';
+    }
+
+    protected function loadsAdminChrome(): bool
+    {
+        return false;
     }
 
     /**
@@ -47,82 +48,13 @@ class MediaChunkUploadController extends AdminController
         });
 
         try {
-            return $this->receiveUpload($request);
+            [$status, $body] = ResumableUpload::accept($request);
+            return response()->json($body, $status);
+        } catch (\Throwable $e) {
+            report($e);
+            return response()->json(['done' => false, 'message' => 'تعذّر حفظ الجزء على السيرفر'], 500);
         } finally {
             restore_error_handler();
-        }
-    }
-
-    private function receiveUpload(Request $request)
-    {
-        if ((int) $request->input('resumableChunkNumber') === 1) {
-            self::clearStaleChunks();
-        }
-
-        $receiver = new FileReceiver('file', $request, HandlerFactory::classFromRequest($request));
-
-        if (!$receiver->isUploaded()) {
-            return response()->json(['done' => false, 'message' => 'No file uploaded'], 400);
-        }
-
-        $save = $receiver->receive();
-
-        if ($save->isFinished()) {
-            return $this->saveFile($save->getFile());
-        }
-
-        $handler = $save->handler();
-
-        return response()->json([
-            'done' => $handler->getPercentageDone(),
-            'status' => true,
-        ]);
-    }
-
-    private function saveFile(UploadedFile $file)
-    {
-        $originalName = $file->getClientOriginalName();
-        $extension = strtolower($file->getClientOriginalExtension() ?: $file->guessExtension() ?: 'bin');
-        $allowed = config('digital_media.allowed_extensions', []);
-
-        if (!in_array($extension, $allowed, true)) {
-            @unlink($file->getPathname());
-            return response()->json(['done' => false, 'message' => 'File type not allowed'], 422);
-        }
-
-        $dir = storage_path('app/private/raw_media');
-        MediaUpload::ensureAbsoluteDirectory($dir, 0750);
-
-        $filename = 'media_' . now()->format('YmdHis') . '_' . Str::random(8) . '.' . $extension;
-        $file->move($dir, $filename);
-
-        $relative = 'raw_media/' . $filename;
-
-        return response()->json([
-            'done' => true,
-            'path' => $relative,
-            'filename' => $filename,
-            'original_name' => $originalName,
-        ]);
-    }
-
-    /**
-     * Chunks of uploads that never finished (closed tab, dropped connection) stay in
-     * storage/app/chunks forever: the package clears them only from the scheduler, and there is
-     * no cron on this hosting. Each abandoned video leaves up to its full size behind, which
-     * fills the hosting quota until every upload fails. Removed when a new upload starts.
-     */
-    private static function clearStaleChunks(): void
-    {
-        $dir = storage_path('app/' . config('chunk-upload.storage.chunks', 'chunks'));
-        if (!is_dir($dir)) {
-            return;
-        }
-        $before = time() - 6 * 3600;
-        foreach (new \DirectoryIterator($dir) as $f) {
-            if ($f->isFile() && $f->getMTime() < $before) {
-                @unlink($f->getPathname());
-            }
         }
     }
 
@@ -152,7 +84,7 @@ class MediaChunkUploadController extends AdminController
         foreach ($folders as $label => $dir) {
             $row = ['path' => $dir, 'exists' => is_dir($dir), 'writable' => is_dir($dir) && is_writable($dir)];
             if ($row['writable']) {
-                // a real 2 MB write (= one upload chunk): is_writable() says yes even when the quota is full
+                // a real 2 MB write: is_writable() says yes even when the quota is full
                 $probe = rtrim($dir, '/\\') . DIRECTORY_SEPARATOR . '.health-' . bin2hex(random_bytes(4));
                 $written = @file_put_contents($probe, str_repeat("\0", 2 * 1048576));
                 $row['write_2mb'] = $written === 2 * 1048576 ? 'ok' : 'FAILED';
@@ -171,21 +103,17 @@ class MediaChunkUploadController extends AdminController
             $usage[$label] = self::folderUsage($folders[$label]);
         }
 
-        $iniBytes = function (string $key): int {
-            $v = trim((string) ini_get($key));
-            $n = (int) $v;
-            return match (strtolower(substr($v, -1))) { 'g' => $n << 30, 'm' => $n << 20, 'k' => $n << 10, default => $n };
-        };
         $php = [];
         foreach (['upload_max_filesize', 'post_max_size', 'memory_limit', 'max_execution_time', 'max_input_time', 'max_file_uploads'] as $k) {
             $php[$k] = ini_get($k);
         }
         $php['version'] = PHP_VERSION;
-        foreach (['upload_max_filesize', 'post_max_size'] as $k) {
-            $limit = $iniBytes($k);
-            if ($limit > 0 && $limit < 3 * 1048576) {
-                $problems[] = $k . ' = ' . ini_get($k) . ' أصغر من جزء الرفع (2MB) — ارفعه إلى 8M على الأقل من إعدادات PHP في لوحة الاستضافة';
-            }
+        $chunk = ResumableUpload::chunkBytes();
+        $php['upload_chunk'] = round($chunk / 1048576, 1) . ' MB';
+        $php['parallel_uploads'] = ResumableUpload::parallelUploads();
+        if ($chunk < 4 * 1048576) {
+            $problems[] = 'حد PHP الحالي لا يسمح إلا بجزء رفع ' . $php['upload_chunk']
+                . '. ارفع upload_max_filesize و post_max_size إلى 64M على الأقل من إعدادات PHP في لوحة الاستضافة حتى يُرسل الملف بأجزاء أكبر وعلى سرعة الإنترنت.';
         }
 
         // latest errors in the Laravel log (message line only, no stack traces)

@@ -14,7 +14,8 @@ class MembershipApprovedMail extends Mailable
     public function __construct(
         public Member $member,
         public string $plainPassword,
-        public string $loginUrl
+        public string $loginUrl,
+        public bool $permanent = true
     ) {
     }
 

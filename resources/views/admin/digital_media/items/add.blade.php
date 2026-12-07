@@ -91,11 +91,11 @@
                             <label class="col-md-3 col-form-label">رفع فيديو / صوت</label>
                             <div class="col-md-6">
                                 <div id="resumable-drop" class="border border-dashed border-gray-300 rounded p-8 text-center bg-light">
-                                    <p class="mb-3">اسحب الملف هنا أو اختر من جهازك (رفع مجزّأ قابل للاستئناف)</p>
+                                    <p class="mb-3">اسحب الملف هنا أو اختر من جهازك</p>
                                     <button type="button" class="btn btn-sm btn-primary" id="resumable-browse">اختيار ملف</button>
                                     <div id="upload-unsupported" class="d-none text-danger mt-3">المتصفح لا يدعم الرفع المجزّأ</div>
                                     <div class="mt-3" id="upload-filename"></div>
-                                    <div class="form-text">بعد اختيار الملف يمكنك حفظ العنوان والخصائص فوراً. الرفع يكمل أسفل يسار الشاشة ويمكنك إضافة مورد آخر في الوقت نفسه.</div>
+                                    <div class="form-text">يُرفع الملف مباشرة على سرعة اتصالك بدون تشفير أثناء النقل. احفظ العنوان والخصائص فوراً، ويكمل الرفع أسفل يسار الشاشة.</div>
                                     <div id="upload-progress-wrap" class="d-none mt-4">
                                         <div class="progress h-20px">
                                             <div id="upload-progress-bar" class="progress-bar progress-bar-striped progress-bar-animated bg-primary" role="progressbar" style="width:0%" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>

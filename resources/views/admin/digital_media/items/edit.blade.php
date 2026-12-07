@@ -136,7 +136,7 @@
                                     <button type="button" class="btn btn-sm btn-primary" id="resumable-browse">اختيار ملف</button>
                                     <div id="upload-unsupported" class="d-none text-danger mt-3">المتصفح لا يدعم الرفع المجزّأ</div>
                                     <div class="mt-3" id="upload-filename"></div>
-                                    <div class="form-text">حفظ الخصائص لا ينتظر انتهاء الملف. الرفع يكمل أسفل يسار الشاشة ويمكنك إضافة مورد آخر في الوقت نفسه.</div>
+                                    <div class="form-text">يُرفع الملف مباشرة على سرعة اتصالك بدون تشفير أثناء النقل. حفظ الخصائص لا ينتظر انتهاء الملف، ويكمل الرفع أسفل يسار الشاشة.</div>
                                     <div id="upload-progress-wrap" class="d-none mt-4">
                                         <div class="progress h-20px">
                                             <div id="upload-progress-bar" class="progress-bar progress-bar-striped progress-bar-animated bg-primary" role="progressbar" style="width:0%"></div>

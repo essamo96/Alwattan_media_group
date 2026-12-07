@@ -1,0 +1,353 @@
+<?php
+
+namespace App\Support;
+
+use Illuminate\Http\Request;
+use Illuminate\Support\Str;
+
+/**
+ * Accepts resumable.js / service-worker chunks and appends each one to a single
+ * file as soon as the previous part is present. The admin request no longer
+ * pays a second full-file copy at 99%, and fewer, larger parts mean fewer
+ * PHP boots on shared hosting.
+ */
+class ResumableUpload
+{
+    public static function chunkBytes(): int
+    {
+        $limits = array_filter([
+            self::iniBytes('upload_max_filesize'),
+            self::iniBytes('post_max_size'),
+        ]);
+        if (!$limits) {
+            return 2 * 1048576;
+        }
+        $ceiling = min($limits);
+
+        $room = $ceiling - (256 * 1024);
+        if ($room >= 20 * 1048576) {
+            return 16 * 1048576;
+        }
+        if ($room >= 10 * 1048576) {
+            return 8 * 1048576;
+        }
+        if ($room >= 5 * 1048576) {
+            return 4 * 1048576;
+        }
+        if ($room >= 2 * 1048576) {
+            return 2 * 1048576;
+        }
+
+        return max(512 * 1024, $room);
+    }
+
+    public static function parallelUploads(): int
+    {
+        return self::chunkBytes() >= 4 * 1048576 ? 3 : 2;
+    }
+
+    public static function iniBytes(string $key): int
+    {
+        $value = trim((string) ini_get($key));
+        if ($value === '' || $value === '-1') {
+            return 0;
+        }
+        $number = (int) $value;
+        return match (strtolower(substr($value, -1))) {
+            'g' => $number << 30,
+            'm' => $number << 20,
+            'k' => $number << 10,
+            default => $number,
+        };
+    }
+
+    /**
+     * @return array{0:int,1:array<string,mixed>}
+     */
+    public static function accept(Request $request): array
+    {
+        @set_time_limit(300);
+
+        $file = $request->file('file');
+        if (!$file || !$file->isValid()) {
+            return [400, ['done' => false, 'message' => 'No file uploaded']];
+        }
+
+        $totalChunks = (int) $request->input('resumableTotalChunks', 1);
+        $chunkNumber = (int) $request->input('resumableChunkNumber', 1);
+        $totalSize = (int) $request->input('resumableTotalSize', 0);
+        if ($totalChunks < 1 || $totalChunks > 100000 || $chunkNumber < 1 || $chunkNumber > $totalChunks) {
+            return [422, ['done' => false, 'message' => 'Invalid upload']];
+        }
+
+        $identifier = preg_replace('/[^A-Za-z0-9_-]/', '', (string) $request->input('resumableIdentifier'));
+        if (!is_string($identifier) || $identifier === '' || strlen($identifier) > 120) {
+            return [422, ['done' => false, 'message' => 'Invalid upload']];
+        }
+
+        $originalName = trim(str_replace(["\r", "\n", "\0"], '', (string) $request->input('resumableFilename', $file->getClientOriginalName())));
+        $originalName = mb_substr($originalName, 0, 180);
+        $extension = strtolower(pathinfo($originalName, PATHINFO_EXTENSION) ?: $file->getClientOriginalExtension() ?: '');
+        $allowed = config('digital_media.allowed_extensions', []);
+        if (!in_array($extension, $allowed, true)) {
+            return [422, ['done' => false, 'message' => 'File type not allowed']];
+        }
+
+        $declaredCurrent = (int) $request->input('resumableCurrentChunkSize', 0);
+        if ($declaredCurrent > 0 && (int) $file->getSize() !== $declaredCurrent) {
+            return [422, ['done' => false, 'message' => 'Incomplete chunk']];
+        }
+
+        if ($chunkNumber === 1) {
+            self::clearStale();
+        }
+
+        $dir = self::root() . DIRECTORY_SEPARATOR . $identifier;
+        MediaUpload::ensureAbsoluteDirectory($dir, 0750);
+
+        $lockPath = $dir . DIRECTORY_SEPARATOR . '.lock';
+        $lock = fopen($lockPath, 'c');
+        if (!$lock || !flock($lock, LOCK_EX)) {
+            if (is_resource($lock)) {
+                fclose($lock);
+            }
+            return [500, ['done' => false, 'message' => 'السيرفر مشغول، أعد المحاولة']];
+        }
+
+        try {
+            $meta = self::readMeta($dir);
+            $relative = (string) ($meta['relative'] ?? '');
+            if ($relative !== '' && self::isSafeRelative($relative) && is_file(storage_path('app/private/' . $relative))) {
+                return [200, self::doneBody($meta)];
+            }
+            if ($chunkNumber < (int) $meta['next']) {
+                if ((int) $meta['next'] > $totalChunks) {
+                    return self::appendAndMaybeFinish($dir, $chunkNumber, $totalChunks, $totalSize, $extension, $originalName);
+                }
+                $percent = (int) floor((((int) $meta['next'] - 1) / $totalChunks) * 100);
+                return [200, ['done' => min(99, $percent), 'status' => true]];
+            }
+
+            $partName = $chunkNumber . '.part';
+            $partPath = $dir . DIRECTORY_SEPARATOR . $partName;
+            if (is_file($partPath)) {
+                @unlink($partPath);
+            }
+            $file->move($dir, $partName);
+
+            return self::appendAndMaybeFinish($dir, $chunkNumber, $totalChunks, $totalSize, $extension, $originalName);
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+    }
+
+    /**
+     * @return array{0:int,1:array<string,mixed>}
+     */
+    private static function appendAndMaybeFinish(
+        string $dir,
+        int $chunkNumber,
+        int $totalChunks,
+        int $totalSize,
+        string $extension,
+        string $originalName
+    ): array {
+        $meta = self::readMeta($dir);
+        if (empty($meta['extension'])) {
+            $meta['extension'] = $extension;
+            $meta['original_name'] = $originalName;
+            self::writeMeta($dir, $meta);
+        }
+
+        $relative = (string) ($meta['relative'] ?? '');
+        if ($relative !== '' && self::isSafeRelative($relative) && is_file(storage_path('app/private/' . $relative))) {
+            return [200, self::doneBody($meta)];
+        }
+
+        $partPath = $dir . DIRECTORY_SEPARATOR . $chunkNumber . '.part';
+        if ($chunkNumber < (int) $meta['next'] && is_file($partPath)) {
+            @unlink($partPath);
+        }
+
+        $building = $dir . DIRECTORY_SEPARATOR . 'building.bin';
+        if (is_file($building) && filesize($building) > (int) $meta['size']) {
+            $repair = fopen($building, 'c+');
+            if ($repair) {
+                ftruncate($repair, (int) $meta['size']);
+                fclose($repair);
+            }
+        }
+
+        @set_time_limit(0);
+        while ((int) $meta['next'] <= $totalChunks && is_file($dir . DIRECTORY_SEPARATOR . $meta['next'] . '.part')) {
+            $part = $dir . DIRECTORY_SEPARATOR . $meta['next'] . '.part';
+            $partSize = filesize($part);
+            $out = fopen($building, 'ab');
+            $in = fopen($part, 'rb');
+            if (!$out || !$in) {
+                if (is_resource($out)) {
+                    fclose($out);
+                }
+                if (is_resource($in)) {
+                    fclose($in);
+                }
+                return [500, ['done' => false, 'message' => 'تعذّر تجميع الملف']];
+            }
+            stream_copy_to_stream($in, $out);
+            fflush($out);
+            fclose($in);
+            fclose($out);
+            clearstatcache(true, $building);
+            $after = (int) filesize($building);
+            if ($after - (int) $meta['size'] !== (int) $partSize) {
+                $fix = fopen($building, 'c+');
+                if ($fix) {
+                    ftruncate($fix, (int) $meta['size']);
+                    fclose($fix);
+                }
+                return [500, ['done' => false, 'message' => 'تعذّر كتابة جزء من الملف']];
+            }
+            $meta['size'] = $after;
+            $meta['next'] = (int) $meta['next'] + 1;
+            self::writeMeta($dir, $meta);
+            @unlink($part);
+        }
+
+        if ((int) $meta['next'] <= $totalChunks) {
+            $percent = (int) floor((((int) $meta['next'] - 1) / $totalChunks) * 100);
+            return [200, ['done' => $percent, 'status' => true]];
+        }
+
+        if ($totalSize > 0 && (int) $meta['size'] !== $totalSize) {
+            return [422, ['done' => false, 'message' => 'حجم الملف بعد التجميع غير مطابق، أعد الرفع']];
+        }
+
+        if (empty($meta['relative']) || !self::isSafeRelative((string) $meta['relative'])) {
+            $filename = 'media_' . now()->format('YmdHis') . '_' . Str::random(8) . '.' . ($meta['extension'] ?: $extension);
+            $meta['relative'] = 'raw_media/' . $filename;
+            $meta['original_name'] = $meta['original_name'] ?? $originalName;
+            self::writeMeta($dir, $meta);
+        }
+
+        $final = storage_path('app/private/' . $meta['relative']);
+        MediaUpload::ensureAbsoluteDirectory(dirname($final), 0750);
+        if (!is_file($final)) {
+            if (!is_file($building)) {
+                return [500, ['done' => false, 'message' => 'الملف المجمّع غير موجود']];
+            }
+            if (!@rename($building, $final)) {
+                if (!@copy($building, $final)) {
+                    return [500, ['done' => false, 'message' => 'تعذّر حفظ الملف النهائي']];
+                }
+                @unlink($building);
+            }
+        }
+
+        foreach (glob($dir . DIRECTORY_SEPARATOR . '*.part') ?: [] as $leftover) {
+            @unlink($leftover);
+        }
+        if (is_file($building)) {
+            @unlink($building);
+        }
+
+        return [200, self::doneBody($meta)];
+    }
+
+    private static function isSafeRelative(string $relative): bool
+    {
+        return (bool) preg_match('#^raw_media/media_[A-Za-z0-9_]+\.[A-Za-z0-9]{1,8}$#', $relative);
+    }
+
+    /** @param array<string,mixed> $meta */
+    private static function doneBody(array $meta): array
+    {
+        $relative = (string) $meta['relative'];
+
+        return [
+            'done' => true,
+            'path' => $relative,
+            'filename' => basename($relative),
+            'original_name' => (string) ($meta['original_name'] ?? ''),
+        ];
+    }
+
+    /** @return array<string,mixed> */
+    private static function readMeta(string $dir): array
+    {
+        $path = $dir . DIRECTORY_SEPARATOR . 'meta.json';
+        $data = is_file($path) ? json_decode((string) file_get_contents($path), true) : null;
+        if (!is_array($data)) {
+            $data = [];
+        }
+        $data['next'] = max(1, (int) ($data['next'] ?? 1));
+        $data['size'] = max(0, (int) ($data['size'] ?? 0));
+
+        return $data;
+    }
+
+    /** @param array<string,mixed> $meta */
+    private static function writeMeta(string $dir, array $meta): void
+    {
+        file_put_contents(
+            $dir . DIRECTORY_SEPARATOR . 'meta.json',
+            json_encode($meta, JSON_UNESCAPED_UNICODE),
+            LOCK_EX
+        );
+    }
+
+    private static function root(): string
+    {
+        $relative = trim((string) config('chunk-upload.storage.chunks', 'chunks'), '/\\');
+
+        return storage_path('app/' . ($relative !== '' ? $relative : 'chunks'));
+    }
+
+    private static function clearStale(): void
+    {
+        $root = self::root();
+        if (!is_dir($root)) {
+            return;
+        }
+        $before = time() - 6 * 3600;
+        $removed = 0;
+        foreach (new \DirectoryIterator($root) as $entry) {
+            if ($entry->isDot() || $entry->getMTime() >= $before) {
+                continue;
+            }
+            $path = $entry->getPathname();
+            if ($entry->isDir()) {
+                self::deleteTree($path);
+            } else {
+                @unlink($path);
+            }
+            if (++$removed >= 30) {
+                break;
+            }
+        }
+    }
+
+    private static function deleteTree(string $dir): void
+    {
+        if (!is_dir($dir)) {
+            @unlink($dir);
+            return;
+        }
+        $items = scandir($dir);
+        if ($items === false) {
+            return;
+        }
+        foreach ($items as $item) {
+            if ($item === '.' || $item === '..') {
+                continue;
+            }
+            $path = $dir . DIRECTORY_SEPARATOR . $item;
+            if (is_dir($path)) {
+                self::deleteTree($path);
+            } else {
+                @unlink($path);
+            }
+        }
+        @rmdir($dir);
+    }
+}

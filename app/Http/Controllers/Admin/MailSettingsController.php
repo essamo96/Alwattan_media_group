@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Models\MailSetting;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Validator;
 
@@ -63,6 +64,7 @@ class MailSettingsController extends AdminController
         }
 
         if ($info->save()) {
+            Cache::forget('mail_settings.active');
             $request->session()->flash('success', self::UPDATE_SUCCESS);
             return redirect(route('mail_settings.view'));
         }

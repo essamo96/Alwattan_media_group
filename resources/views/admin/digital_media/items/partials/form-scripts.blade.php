@@ -212,10 +212,8 @@
         target: "{{ route('digital_media.upload') }}",
         query: { _token: $('meta[name="csrf-token"]').attr('content') },
         fileType: {!! json_encode(config('digital_media.allowed_extensions')) !!},
-        chunkSize: 2 * 1024 * 1024,
-        // 2 parallel chunks: fast enough, and fewer simultaneous PHP processes on shared hosting
-        // (too many at once is what makes the host reset connections: ERR_HTTP2_PROTOCOL_ERROR)
-        simultaneousUploads: 2,
+        chunkSize: (window.MediaUploadConfig && window.MediaUploadConfig.chunkSize) || (8 * 1024 * 1024),
+        simultaneousUploads: (window.MediaUploadConfig && window.MediaUploadConfig.parallel) || 3,
         // No GET "does this chunk exist?" probes: the upload route is POST-only, and the
         // package's chunk naming is internal. Resume relies on the client's chunk state + retries.
         testChunks: false,
@@ -224,7 +222,7 @@
         // instead of giving up after a few seconds.
         maxChunkRetries: 75,
         chunkRetryInterval: 4000,
-        xhrTimeout: 120000,
+        xhrTimeout: 180000,
         // stop immediately on validation/auth errors instead of retrying them
         permanentErrors: [400, 403, 404, 413, 415, 419, 422, 500, 501],
         throttleProgressCallbacks: 1,

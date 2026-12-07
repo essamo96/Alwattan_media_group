@@ -27,30 +27,41 @@ class AdminController extends BaseController
         self::$data['fixed_sidebar'] = 0;
         self::$data['form_class'] = "dark";
         self::$data['per_page'] = 20;
-        $today = now()->format('Y-m-d');
-        $notifications = Contact::whereDate('created_at', $today)
-        ->whereNull('deleted_at')
-        ->count();
-        // dd($notifications);
-
-        self::$data['contact_count'] = $notifications;
-
-        $registrations_today = CourseRegistration::whereDate('created_at', $today)
-        ->whereNull('deleted_at')
-        ->count();
-
-        self::$data['registrations_count'] = $registrations_today;
-
-        self::$data['latest_registrations'] = CourseRegistration::whereNull('deleted_at')
-            ->orderBy('id', 'desc')
-            ->take(5)
-            ->get();
-
+        self::$data['contact_count'] = 0;
+        self::$data['registrations_count'] = 0;
+        self::$data['latest_registrations'] = collect();
         self::$data['membership_pending_count'] = 0;
         self::$data['media_purchase_open_count'] = 0;
         self::$data['media_activity_counts'] = ['total' => 0, 'comments' => 0, 'favorites' => 0, 'saves' => 0, 'likes' => 0];
         self::$data['latest_media_activities'] = [];
+
+        // Chunk uploads hit this constructor once per piece. Sidebar counts are only
+        // needed when a full admin page is rendered, so the upload controller skips them.
+        if ($this->loadsAdminChrome()) {
+            $this->loadAdminChrome();
+        }
+    }
+
+    protected function loadsAdminChrome(): bool
+    {
+        return true;
+    }
+
+    private function loadAdminChrome(): void
+    {
         try {
+            $today = now()->format('Y-m-d');
+            self::$data['contact_count'] = Contact::whereDate('created_at', $today)
+                ->whereNull('deleted_at')
+                ->count();
+            self::$data['registrations_count'] = CourseRegistration::whereDate('created_at', $today)
+                ->whereNull('deleted_at')
+                ->count();
+            self::$data['latest_registrations'] = CourseRegistration::whereNull('deleted_at')
+                ->orderBy('id', 'desc')
+                ->take(5)
+                ->get();
+
             if (Schema::hasTable('media_activities')) {
                 self::$data['media_activity_counts'] = MediaActivity::unreadCounts();
                 self::$data['latest_media_activities'] = MediaActivity::with(['member', 'mediaItem'])

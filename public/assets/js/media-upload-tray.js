@@ -4,7 +4,10 @@
 
     var jobs = {};
     var box = null;
-    var ready = navigator.serviceWorker.register(cfg.workerUrl, { scope: '/admin/' }).then(function () {
+    var ready = navigator.serviceWorker.register(cfg.workerUrl, { scope: '/admin/', updateViaCache: 'none' }).catch(function () {
+        return navigator.serviceWorker.register(cfg.workerUrl, { scope: '/admin/' });
+    }).then(function (reg) {
+        if (reg && reg.update) reg.update();
         return navigator.serviceWorker.ready;
     });
 
@@ -118,7 +121,9 @@
                 label: label,
                 token: token(),
                 uploadUrl: cfg.uploadUrl,
-                attachUrl: cfg.attachUrl
+                attachUrl: cfg.attachUrl,
+                chunkSize: cfg.chunkSize,
+                parallel: cfg.parallel
             });
             remember({ id: id, label: label, progress: 0, status: 'uploading' });
             return id;

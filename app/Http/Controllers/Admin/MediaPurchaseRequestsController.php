@@ -10,6 +10,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Yajra\DataTables\Facades\DataTables;
 
 class MediaPurchaseRequestsController extends AdminController
@@ -33,7 +34,13 @@ class MediaPurchaseRequestsController extends AdminController
 
         $datatable = DataTables::of($rows);
         $datatable->editColumn('member', fn ($r) => e(optional($r->member)->name ?: '—'));
+        $datatable->addColumn('email', fn ($r) => e(optional($r->member)->email ?: '—'));
         $datatable->editColumn('media', fn ($r) => e(optional($r->mediaItem)->title_ar ?: '—'));
+        $datatable->editColumn('member_note', function ($r) {
+            $note = trim((string) $r->member_note);
+            return $note === '' ? '—' : e(Str::limit($note, 80));
+        });
+        $datatable->editColumn('created_at', fn ($r) => optional($r->created_at)->format('Y-m-d H:i'));
         $datatable->editColumn('status', function ($r) {
             return view('admin.media_purchase_requests.parts.status', ['status' => $r->status])->render();
         });
@@ -68,12 +75,15 @@ class MediaPurchaseRequestsController extends AdminController
         $previousStatus = $row->status;
         $previousNote = (string) $row->admin_note;
 
-        $row->update([
+        $update = [
             'status' => $request->get('status'),
-            'admin_note' => $request->get('admin_note'),
             'reviewed_by' => auth('admin')->id(),
             'reviewed_at' => now(),
-        ]);
+        ];
+        if ($request->exists('admin_note')) {
+            $update['admin_note'] = $request->get('admin_note');
+        }
+        $row->update($update);
 
         $changed = $previousStatus !== $row->status || $previousNote !== (string) $row->admin_note;
 

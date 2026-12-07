@@ -1,6 +1,5 @@
 /* Service worker: a digital-media file keeps uploading while the admin opens another page. */
 var jobs = {};
-var CHUNK = 2 * 1024 * 1024;
 
 function broadcast(msg) {
     return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (clients) {
@@ -37,28 +36,48 @@ function db() {
     });
 }
 
-function persist(job) {
+function persist(job, force) {
+    var now = Date.now();
+    if (!force && job.lastPersist && (now - job.lastPersist) < 5000) {
+        if (!job.persistTimer) {
+            job.persistTimer = setTimeout(function () {
+                job.persistTimer = null;
+                persist(job, false);
+            }, 5000);
+        }
+        return Promise.resolve();
+    }
+    job.lastPersist = now;
+    var record = {
+        id: job.id,
+        label: job.label,
+        token: job.token,
+        uploadUrl: job.uploadUrl,
+        attachUrl: job.attachUrl,
+        safe: job.safe,
+        identifier: job.identifier,
+        itemId: job.itemId || '',
+        path: job.path || '',
+        done: job.done || 0,
+        total: job.total,
+        sent: job.sent || {},
+        status: job.status,
+        progress: job.progress || 0,
+        error: job.error || '',
+        chunkSize: job.chunkSize,
+        parallel: job.parallel
+    };
     return db().then(function (database) {
         return new Promise(function (resolve) {
             var tx = database.transaction('jobs', 'readwrite');
-            tx.objectStore('jobs').put({
-                id: job.id,
-                file: job.file,
-                label: job.label,
-                token: job.token,
-                uploadUrl: job.uploadUrl,
-                attachUrl: job.attachUrl,
-                safe: job.safe,
-                identifier: job.identifier,
-                itemId: job.itemId || '',
-                path: job.path || '',
-                done: job.done || 0,
-                total: job.total,
-                sent: job.sent || {},
-                status: job.status,
-                progress: job.progress || 0,
-                error: job.error || ''
-            });
+            var store = tx.objectStore('jobs');
+            var get = store.get(job.id);
+            get.onsuccess = function () {
+                var prev = get.result;
+                record.file = (prev && prev.file) || job.file;
+                store.put(record);
+            };
+            get.onerror = function () { resolve(); };
             tx.oncomplete = function () { resolve(); };
             tx.onerror = function () { resolve(); };
         });
@@ -102,7 +121,8 @@ function arm(job) {
     job.tokenWait = [];
     job.attaching = false;
     job.sent = job.sent || {};
-    job.chunkSize = CHUNK;
+    if (!job.chunkSize) job.chunkSize = 2 * 1024 * 1024;
+    if (!job.parallel) job.parallel = 2;
     job.next = 1;
 }
 
@@ -131,6 +151,11 @@ function start(job) {
 
 function enqueue(msg) {
     if (!msg || !msg.file || !msg.id || !msg.uploadUrl || jobs[msg.id]) return null;
+    var chunkSize = parseInt(msg.chunkSize, 10);
+    if (!chunkSize || chunkSize < 256 * 1024) chunkSize = 8 * 1024 * 1024;
+    var parallel = parseInt(msg.parallel, 10);
+    if (!parallel || parallel < 1) parallel = 3;
+    if (parallel > 4) parallel = 4;
     var job = {
         id: msg.id,
         file: msg.file,
@@ -145,12 +170,14 @@ function enqueue(msg) {
         itemId: '',
         path: '',
         done: 0,
-        total: Math.max(1, Math.ceil((msg.file.size || 1) / CHUNK)),
-        sent: {}
+        total: Math.max(1, Math.ceil((msg.file.size || 1) / chunkSize)),
+        sent: {},
+        chunkSize: chunkSize,
+        parallel: parallel
     };
     arm(job);
     start(job);
-    persist(job);
+    persist(job, true);
     return job;
 }
 
@@ -159,7 +186,7 @@ function bind(msg) {
     if (!job || job.status === 'cancelled') return;
     job.itemId = msg.itemId || '';
     if (msg.label) job.label = msg.label;
-    persist(job);
+    persist(job, true);
     if (job.path && job.itemId) attach(job);
     broadcast(Object.assign({ type: 'progress' }, publicJob(job)));
 }
@@ -181,13 +208,13 @@ function setToken(token) {
         var waiting = job.tokenWait.splice(0, job.tokenWait.length);
         waiting.forEach(function (num) { sendChunk(job, num); });
         pump(job);
-        persist(job);
+        persist(job, true);
     });
 }
 
 function pump(job) {
     if (!job || job.status === 'cancelled' || job.status === 'error' || job.status === 'done' || job.status === 'attaching' || job.path) return;
-    while (job.inflight < 2 && job.next <= job.total && job.tokenWait.length === 0) {
+    while (job.inflight < (job.parallel || 2) && job.next <= job.total && job.tokenWait.length === 0) {
         sendChunk(job, job.next++);
     }
     if (job.next > job.total && job.inflight === 0 && !job.path) {
@@ -195,7 +222,14 @@ function pump(job) {
         for (var n = 1; n <= job.total; n++) {
             if (!job.sent[n]) missing = true;
         }
-        if (!missing) return;
+        if (!missing) {
+            if (!job.confirming) {
+                job.confirming = true;
+                job.sent[job.total] = false;
+                sendChunk(job, job.total);
+            }
+            return;
+        }
     }
 }
 
@@ -233,16 +267,22 @@ function sendChunk(job, num) {
             broadcast({ type: 'need-token' });
             return null;
         }
-        return res.json().then(function (payload) {
+        return res.text().then(function (text) {
+            var payload = {};
+            if (text) {
+                try { payload = JSON.parse(text); } catch (e) { payload = {}; }
+            }
             if (!res.ok || (payload && payload.done === false && payload.message)) {
-                throw new Error((payload && payload.message) || ('HTTP ' + res.status));
+                var error = new Error((payload && payload.message) || ('HTTP ' + res.status));
+                error.status = res.status;
+                throw error;
             }
             return payload || {};
         });
     }).then(function (payload) {
         if (!payload || !jobs[job.id] || job.status === 'cancelled') return;
         release(job, num);
-        if (job.sent[num]) return;
+        if (job.path || job.sent[num]) return;
         job.sent[num] = true;
         job.done++;
         job.progress = Math.min(1, job.done / job.total);
@@ -250,23 +290,32 @@ function sendChunk(job, num) {
             job.path = payload.path;
             job.progress = 1;
             job.status = job.itemId ? 'attaching' : 'waiting';
-            persist(job);
+            persist(job, true);
             broadcast(Object.assign({ type: 'progress' }, publicJob(job)));
             if (job.itemId) attach(job);
             return;
         }
         job.status = 'uploading';
-        persist(job);
-        broadcast(Object.assign({ type: 'progress' }, publicJob(job)));
         pump(job);
-    }).catch(function () {
+        persist(job, false);
+        broadcast(Object.assign({ type: 'progress' }, publicJob(job)));
+    }).catch(function (err) {
         if (!jobs[job.id] || job.status === 'cancelled') return;
         release(job, num);
+        var status = err && err.status;
+        if ([400, 403, 404, 413, 415, 422].indexOf(status) !== -1) {
+            job.status = 'error';
+            job.error = (err && err.message) || 'تعذّر رفع الملف';
+            persist(job, true);
+            settle(job);
+            broadcast(Object.assign({ type: 'progress' }, publicJob(job)));
+            return;
+        }
         job.retries[num] = (job.retries[num] || 0) + 1;
         if (job.retries[num] > 40) {
             job.status = 'error';
-            job.error = 'تعذّر رفع الملف';
-            persist(job);
+            job.error = (err && err.message) || 'تعذّر رفع الملف';
+            persist(job, true);
             settle(job);
             broadcast(Object.assign({ type: 'progress' }, publicJob(job)));
             return;
@@ -325,7 +374,7 @@ function attach(job) {
         if (job.attachTries > 5) {
             job.status = 'error';
             job.error = 'حُفظ المحتوى وتعذّر ربط الملف';
-            persist(job);
+        persist(job, true);
             settle(job);
             broadcast(Object.assign({ type: 'progress' }, publicJob(job)));
             return;
