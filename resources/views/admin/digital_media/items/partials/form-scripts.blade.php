@@ -240,8 +240,8 @@
                 var name = raw.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
                 return String(file.size) + '-' + (hash >>> 0).toString(16) + (name ? ('-' + name) : '');
             },
-            maxChunkRetries: 200,
-            chunkRetryInterval: 3000,
+            maxChunkRetries: 1000,
+            chunkRetryInterval: 8000,
             xhrTimeout: 0,
             permanentErrors: [400, 403, 404, 415, 419, 422, 501],
             throttleProgressCallbacks: 1,
@@ -375,6 +375,19 @@
     }
 
     if (r) {
+        function revive(file) {
+            var i;
+            var chunk;
+            if (!file || !file.chunks) return;
+            for (i = 0; i < file.chunks.length; i++) {
+                chunk = file.chunks[i];
+                if (chunk.status && chunk.status() === 'error') {
+                    chunk.retries = 0;
+                    chunk.pendingRetry = false;
+                    chunk.xhr = null;
+                }
+            }
+        }
         function markReceived(file, next) {
             var i;
             var chunk;
@@ -406,6 +419,10 @@
             xhr.onload = function () {
                 var body = {};
                 try { body = JSON.parse(xhr.responseText || '{}'); } catch (e) {}
+                if (xhr.status === 200 && body.blocked) {
+                    failUpload(body.message || 'هذا الملف يُرفع من الصفحة المفتوحة. لا تُحدّثها.');
+                    return;
+                }
                 if (xhr.status === 200 && body.path) {
                     finishUpload(body);
                     return;
@@ -430,8 +447,11 @@
                 .text('جاري الرفع ' + formatSize(loaded) + ' من ' + formatSize(file.size) + '. لا تختر ملفاً آخر.');
         });
         r.on('fileRetry', function () {
+            var offline = typeof navigator !== 'undefined' && navigator.onLine === false;
             $('#upload-status').removeClass('text-success text-danger').addClass('text-warning')
-                .text('الاتصال بالخادم متقطّع — تتم إعادة المحاولة تلقائياً، لا تغلق الصفحة…');
+                .text(offline
+                    ? 'انقطع الإنترنت، لذلك تعذّر الوصول إلى الموقع. اترك الصفحة مفتوحة. عند عودة الاتصال يُكمل الرفع من آخر جزء وصل.'
+                    : 'تعذّر إرسال جزء واحد، وتتم إعادة المحاولة. لا تغلق الصفحة.');
         });
         r.on('fileSuccess', function (file, message) {
             var res = {};
@@ -442,15 +462,32 @@
         r.on('fileError', function (file, message) {
             var res = {};
             try { res = JSON.parse(message); } catch (e) {}
-            failUpload(res.message ? ('خطأ في الرفع: ' + res.message) : 'تعذّر رفع الملف');
+            if (res && res.message) {
+                failUpload('خطأ في الرفع: ' + res.message);
+                return;
+            }
+            revive(file);
+            $('#upload-status').removeClass('text-success text-danger').addClass('text-warning')
+                .text('انقطع الاتصال قبل اكتمال هذا الجزء. ما وصل يبقى. اترك الصفحة مفتوحة.');
+            if (typeof navigator !== 'undefined' && navigator.onLine) {
+                setTimeout(function () {
+                    if (chunking && r) r.upload();
+                }, 2000);
+            }
+        });
+        window.addEventListener('offline', function () {
+            if (!chunking) return;
+            $('#upload-status').removeClass('text-success text-danger').addClass('text-warning')
+                .text('انقطع الإنترنت. اترك الصفحة مفتوحة. الأجزاء التي وصلت تبقى.');
         });
         window.addEventListener('online', function () {
-            if (!chunking || !r || r.isUploading()) return;
+            if (!chunking || !r) return;
             var files = r.files;
-            if (files.length && !files[0].isComplete()) {
-                if (window.toastr) toastr.info('تمت استعادة الاتصال — استئناف الرفع');
-                files[0].retry();
-            }
+            if (!files.length || files[0].isComplete()) return;
+            revive(files[0]);
+            if (r.isUploading()) return;
+            if (window.toastr) toastr.info('تمت استعادة الاتصال — استئناف الرفع');
+            r.upload();
         });
     }
 

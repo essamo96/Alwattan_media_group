@@ -127,7 +127,12 @@ class ResumableUpload
         $meta = self::readMeta($dir);
         $storedSize = (int) ($meta['chunk_size'] ?? 0);
         if ($storedSize > 0 && $chunkSize > 0 && $storedSize !== $chunkSize) {
-            return [200, ['next' => 1, 'received' => 0]];
+            return [200, [
+                'blocked' => true,
+                'next' => (int) $meta['next'],
+                'received' => (int) $meta['size'],
+                'message' => 'هذا الملف يُرفع حالياً من الصفحة المفتوحة. لا تُحدّثها، فالأجزاء التي وصلت تبقى.',
+            ]];
         }
 
         $relative = (string) ($meta['relative'] ?? '');
@@ -250,9 +255,7 @@ class ResumableUpload
             $incomingSize = (int) $request->input('resumableChunkSize', 0);
             $storedSize = (int) ($meta['chunk_size'] ?? 0);
             if ($storedSize > 0 && $incomingSize > 0 && $storedSize !== $incomingSize) {
-                self::resetPartial($dir);
-                $meta = ['next' => 1, 'size' => 0, 'chunk_size' => $incomingSize];
-                self::writeMeta($dir, $meta);
+                return [422, ['done' => false, 'message' => 'هذا الملف يُرفع من الصفحة المفتوحة. لا تُحدّثها.']];
             } elseif ($incomingSize > 0 && $storedSize === 0) {
                 $meta['chunk_size'] = $incomingSize;
                 self::writeMeta($dir, $meta);
