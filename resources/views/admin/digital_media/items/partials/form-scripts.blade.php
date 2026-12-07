@@ -173,7 +173,8 @@
                 setLibraryLabel('');
                 return;
             }
-            // a library pick replaces any chunked upload done in this form
+            // a library pick replaces any upload done in this form
+            if (window.cancelMediaUpload) window.cancelMediaUpload();
             $('#raw_file_path').val('');
             $('#upload-status').removeClass('text-danger').addClass('text-success')
                 .text('سيُستخدم الملف المختار من مدير الملفات — ' + @json(($encryption_enabled ?? true) ? 'يُشفَّر بعد الحفظ' : 'يُنشر مباشرة بدون تشفير بعد الحفظ'));
@@ -204,165 +205,241 @@
 
     var browseBtn = document.getElementById('resumable-browse');
     var dropZone = document.getElementById('resumable-drop');
-    if (!browseBtn || typeof Resumable === 'undefined') {
+    if (!browseBtn) {
         return;
     }
 
-    var r = new Resumable({
-        target: "{{ route('digital_media.upload') }}",
-        query: { _token: $('meta[name="csrf-token"]').attr('content') },
-        fileType: {!! json_encode(config('digital_media.allowed_extensions')) !!},
-        chunkSize: (window.MediaUploadConfig && window.MediaUploadConfig.chunkSize) || (8 * 1024 * 1024),
-        simultaneousUploads: (window.MediaUploadConfig && window.MediaUploadConfig.parallel) || 3,
-        // No GET "does this chunk exist?" probes: the upload route is POST-only, and the
-        // package's chunk naming is internal. Resume relies on the client's chunk state + retries.
-        testChunks: false,
-        // A chunk that finally fails makes Resumable drop EVERY uploaded chunk (the whole file
-        // restarts from zero), so ride out a busy server / dropped connection for ~5 minutes
-        // instead of giving up after a few seconds.
-        maxChunkRetries: 75,
-        chunkRetryInterval: 4000,
-        xhrTimeout: 180000,
-        // stop immediately on validation/auth errors instead of retrying them
-        permanentErrors: [400, 403, 404, 413, 415, 419, 422, 500, 501],
-        throttleProgressCallbacks: 1,
-        maxFiles: 1,
-        headers: {
-            'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content'),
-            'X-Requested-With': 'XMLHttpRequest'
+    var token = $('meta[name="csrf-token"]').attr('content');
+    var savedLabel = @json(($encryption_enabled ?? true) ? 'سيتم التشفير بعد الحفظ' : 'سيُنشر مباشرة بدون تشفير بعد الحفظ');
+    var uploading = false;
+    var chunking = false;
+    var currentXhr = null;
+    var $submit = $('#media-item-form').find('[type="submit"]');
+
+    var r = null;
+    if (typeof Resumable !== 'undefined') {
+        r = new Resumable({
+            target: "{{ route('digital_media.upload') }}",
+            query: { _token: token },
+            fileType: {!! json_encode(config('digital_media.allowed_extensions')) !!},
+            chunkSize: {{ \App\Support\ResumableUpload::chunkBytes() }},
+            simultaneousUploads: {{ \App\Support\ResumableUpload::parallelUploads() }},
+            testChunks: false,
+            maxChunkRetries: 75,
+            chunkRetryInterval: 4000,
+            xhrTimeout: 180000,
+            permanentErrors: [400, 403, 404, 415, 419, 422, 500, 501],
+            throttleProgressCallbacks: 1,
+            maxFiles: 1,
+            headers: {
+                'X-CSRF-TOKEN': token,
+                'X-Requested-With': 'XMLHttpRequest'
+            }
+        });
+        if (!r.support) {
+            r = null;
         }
-    });
-
-    if (!r.support) {
-        $('#upload-unsupported').removeClass('d-none');
-        return;
     }
 
-    r.assignBrowse(browseBtn);
-    if (dropZone) {
-        r.assignDrop(dropZone);
+    function setProgress(pct) {
+        $('#upload-progress-wrap').removeClass('d-none');
+        $('#upload-progress-bar').css('width', pct + '%').attr('aria-valuenow', pct);
+        $('#upload-progress-text').text(pct + '%');
     }
 
-    r.on('fileAdded', function (file) {
-        $('#upload-filename').text(file.fileName);
-        var local = file.file;
-        if (local && /^video\//.test(local.type || '')) {
-            showFrameSource(URL.createObjectURL(local), true);
+    function setBusy(on) {
+        uploading = on;
+        $submit.prop('disabled', on);
+    }
+
+    function previewFile(file) {
+        $('#upload-filename').text(file.name || '');
+        if (file && /^video\//.test(file.type || '')) {
+            showFrameSource(URL.createObjectURL(file), true);
         } else {
             hideFrameSource();
         }
-        if (window.MediaUploadTray) {
-            if (window.__mediaPendingJob && MediaUploadTray.cancel) {
-                MediaUploadTray.cancel(window.__mediaPendingJob);
+    }
+
+    function finishUpload(res) {
+        setBusy(false);
+        currentXhr = null;
+        chunking = false;
+        $('#raw_file_path').val(res.path);
+        $libPath.val('');
+        setLibraryLabel('');
+        setProgress(100);
+        $('#upload-status').removeClass('text-danger text-primary text-warning').addClass('text-success')
+            .text('تم الرفع بنجاح — ' + savedLabel);
+        if (window.toastr) toastr.success('تم رفع الملف بنجاح');
+    }
+
+    function failUpload(text) {
+        setBusy(false);
+        currentXhr = null;
+        chunking = false;
+        $('#upload-status').removeClass('text-success text-primary text-warning').addClass('text-danger').text(text);
+        if (window.toastr) toastr.error('خطأ في رفع الملف');
+    }
+
+    window.cancelMediaUpload = function () {
+        if (currentXhr) {
+            try { currentXhr.abort(); } catch (e) {}
+            currentXhr = null;
+        }
+        if (r) {
+            try { r.cancel(); } catch (e) {}
+        }
+        setBusy(false);
+        chunking = false;
+    };
+
+    function startChunked(file) {
+        if (chunking) return;
+        if (!r) {
+            failUpload('حجم الملف أكبر مما يقبله السيرفر في طلب واحد، وتعذّر تقسيمه.');
+            return;
+        }
+        chunking = true;
+        var previous = currentXhr;
+        currentXhr = null;
+        if (previous) {
+            try { previous.abort(); } catch (e) {}
+        }
+        $('#upload-status').removeClass('text-danger text-success').addClass('text-primary')
+            .text('يُرفع هذا الملف على الصفحة نفسها. انتظر اكتماله قبل الحفظ أو اختيار ملف آخر.');
+        try { r.cancel(); } catch (e) {}
+        r.addFile(file);
+    }
+
+    function startDirect(file) {
+        var xhr = new XMLHttpRequest();
+        currentXhr = xhr;
+        var data = new FormData();
+        data.append('_token', token);
+        data.append('file', file, file.name);
+        xhr.open('POST', @json(route('digital_media.upload.direct')));
+        xhr.withCredentials = true;
+        xhr.setRequestHeader('X-CSRF-TOKEN', token);
+        xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+        xhr.setRequestHeader('Accept', 'application/json');
+        xhr.upload.onprogress = function (ev) {
+            if (!ev.lengthComputable || !ev.total) return;
+            setProgress(Math.floor(ev.loaded / ev.total * 100));
+        };
+        xhr.onload = function () {
+            if (currentXhr !== xhr) return;
+            var res = {};
+            try { res = JSON.parse(xhr.responseText || '{}'); } catch (e) {}
+            if ((xhr.status === 413 || xhr.status === 0) && !chunking) {
+                startChunked(file);
+                return;
             }
-            var jobId = MediaUploadTray.enqueue(local || file.file, {
-                label: ($('input[name="title_ar"]').val() || file.fileName || '').trim()
+            if (xhr.status >= 200 && xhr.status < 300 && res.path) {
+                finishUpload(res);
+                return;
+            }
+            failUpload(res.message ? ('خطأ في الرفع: ' + res.message) : 'تعذّر رفع الملف');
+        };
+        xhr.onerror = function () {
+            if (currentXhr !== xhr) return;
+            if (!chunking) startChunked(file);
+            else failUpload('انقطع الاتصال أثناء الرفع');
+        };
+        xhr.onabort = function () {
+            if (currentXhr === xhr) currentXhr = null;
+        };
+        xhr.send(data);
+    }
+
+    function begin(file) {
+        if (!file) return;
+        if (uploading) {
+            if (window.toastr) toastr.info('يتم رفع ملف الآن. انتظر اكتماله، المحتوى يُرفع واحداً في كل مرة.');
+            return;
+        }
+        chunking = false;
+        previewFile(file);
+        $('#raw_file_path').val('');
+        setProgress(0);
+        $('#upload-status').removeClass('text-danger text-success text-warning').addClass('text-primary')
+            .text('جاري رفع الملف مباشرة إلى السيرفر…');
+        setBusy(true);
+        startDirect(file);
+    }
+
+    var fileInput = document.createElement('input');
+    fileInput.type = 'file';
+    fileInput.accept = 'video/*,audio/*,.mp4,.mov,.mkv,.webm,.avi,.m4v,.mp3,.wav,.aac,.m4a,.ogg,.flac';
+    fileInput.style.display = 'none';
+    document.body.appendChild(fileInput);
+    browseBtn.addEventListener('click', function (e) {
+        e.preventDefault();
+        if (uploading) {
+            if (window.toastr) toastr.info('يتم رفع ملف الآن. انتظر اكتماله، المحتوى يُرفع واحداً في كل مرة.');
+            return;
+        }
+        fileInput.click();
+    });
+    fileInput.addEventListener('change', function () {
+        var file = fileInput.files && fileInput.files[0];
+        fileInput.value = '';
+        if (file) begin(file);
+    });
+    if (dropZone) {
+        ['dragenter', 'dragover'].forEach(function (name) {
+            dropZone.addEventListener(name, function (e) {
+                e.preventDefault();
             });
-            if (jobId) {
-                window.__mediaPendingJob = jobId;
-                $('#upload-status').removeClass('text-danger text-success').addClass('text-primary')
-                    .text('الرفع يعمل في الخلفية أسفل يسار الشاشة. احفظ الخصائص الآن ويمكنك إضافة مورد آخر أثناء الرفع.');
+        });
+        dropZone.addEventListener('drop', function (e) {
+            e.preventDefault();
+            var file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+            if (file) begin(file);
+        });
+    }
+
+    if (r) {
+        r.on('fileAdded', function (file) {
+            if (!chunking) {
                 try { r.removeFile(file); } catch (e) {}
                 return;
             }
-        }
-        $('#upload-progress-wrap').removeClass('d-none');
-        $('#upload-progress-bar').css('width', '0%').attr('aria-valuenow', 0);
-        $('#upload-progress-text').text('0%');
-        r.upload();
-    });
-
-    var retryAt = null; // progress when a retry started; cleared once real progress resumes
-    r.on('fileProgress', function (file) {
-        var pct = Math.floor(file.progress() * 100);
-        $('#upload-progress-bar').css('width', pct + '%').attr('aria-valuenow', pct);
-        $('#upload-progress-text').text(pct + '%');
-        if (retryAt !== null && file.progress() > retryAt + 0.005) {
-            retryAt = null;
-            $('#upload-status').removeClass('text-warning').text('');
-        }
-    });
-
-    // a chunk is being re-sent (server busy / connection dropped): say so, the upload is not stuck
-    r.on('fileRetry', function (file) {
-        retryAt = file.progress();
-        $('#upload-status').removeClass('text-success text-danger').addClass('text-warning')
-            .text('الاتصال بالخادم متقطّع — تتم إعادة المحاولة تلقائياً، لا تغلق الصفحة…');
-    });
-
-    r.on('fileSuccess', function (file, message) {
-        var res = {};
-        try { res = JSON.parse(message); } catch (e) {}
-        if (res.path) {
-            $('#raw_file_path').val(res.path);
-            $libPath.val('');
-            setLibraryLabel('');
-            $('#upload-status').removeClass('text-danger').addClass('text-success')
-                .text('تم الرفع بنجاح — ' + @json(($encryption_enabled ?? true) ? 'سيتم التشفير بعد الحفظ' : 'سيُنشر مباشرة بدون تشفير بعد الحفظ'));
-            toastr.success('تم رفع الملف بنجاح');
-        } else {
-            $('#upload-status').removeClass('text-success').addClass('text-danger')
-                .text(res.message || 'فشل حفظ الملف');
-        }
-    });
-
-    r.on('fileError', function (file, message) {
-        var res = {};
-        try { res = JSON.parse(message); } catch (e) {}
-        var text = res.message
-            ? 'خطأ في الرفع: ' + res.message
-            : 'خطأ في الرفع — ستُستأنف المحاولة تلقائياً عند عودة الاتصال';
-        $('#upload-status').removeClass('text-success text-warning').addClass('text-danger').text(text)
-            .append(' — ', $('<a target="_blank" rel="noopener" class="fw-bold">').attr('href', "{{ route('digital_media.health') }}").text('فحص الخادم لمعرفة السبب'));
-        toastr.error('خطأ في رفع الملف');
-    });
-
-    // Resume after a longer outage: errored chunks are not picked up by upload(), so retry the file
-    window.addEventListener('online', function () {
-        if (r.isUploading()) return;
-        var files = r.files;
-        if (files.length && !files[0].isComplete()) {
-            toastr.info('تمت استعادة الاتصال — استئناف الرفع');
-            files[0].retry();
-        }
-    });
+            if (file.file) previewFile(file.file);
+            r.upload();
+        });
+        r.on('fileProgress', function (file) {
+            setProgress(Math.floor(file.progress() * 100));
+        });
+        r.on('fileRetry', function () {
+            $('#upload-status').removeClass('text-success text-danger').addClass('text-warning')
+                .text('الاتصال بالخادم متقطّع — تتم إعادة المحاولة تلقائياً، لا تغلق الصفحة…');
+        });
+        r.on('fileSuccess', function (file, message) {
+            var res = {};
+            try { res = JSON.parse(message); } catch (e) {}
+            if (res.path) finishUpload(res);
+            else failUpload(res.message || 'فشل حفظ الملف');
+        });
+        r.on('fileError', function (file, message) {
+            var res = {};
+            try { res = JSON.parse(message); } catch (e) {}
+            failUpload(res.message ? ('خطأ في الرفع: ' + res.message) : 'تعذّر رفع الملف');
+        });
+        window.addEventListener('online', function () {
+            if (!chunking || !r || r.isUploading()) return;
+            var files = r.files;
+            if (files.length && !files[0].isComplete()) {
+                if (window.toastr) toastr.info('تمت استعادة الاتصال — استئناف الرفع');
+                files[0].retry();
+            }
+        });
+    }
 
     $('#media-item-form').on('submit', function (e) {
-        if (!window.MediaUploadTray || !window.__mediaPendingJob) return;
-        if ($('input[name="source_type"]:checked').val() === 'external') return;
+        if (!uploading) return;
         e.preventDefault();
-        var form = this;
-        var $btn = $(form).find('[type="submit"]');
-        $btn.prop('disabled', true);
-        var data = new FormData(form);
-        data.append('defer_upload', '1');
-        fetch(form.action, {
-            method: 'POST',
-            body: data,
-            credentials: 'same-origin',
-            headers: {
-                'X-Requested-With': 'XMLHttpRequest',
-                'Accept': 'application/json',
-                'X-CSRF-TOKEN': $('meta[name="csrf-token"]').attr('content')
-            }
-        }).then(function (res) {
-            return res.json().then(function (body) { return { ok: res.ok, body: body }; });
-        }).then(function (result) {
-            if (!result.ok || !result.body || !result.body.ok) {
-                $btn.prop('disabled', false);
-                var msg = (result.body && result.body.message) || 'تعذّر حفظ الخصائص';
-                if (window.toastr) toastr.error(msg);
-                $('#upload-status').removeClass('text-primary').addClass('text-danger').text(msg);
-                return;
-            }
-            var title = $.trim($('input[name="title_ar"]').val() || '') || result.body.title;
-            MediaUploadTray.bind(window.__mediaPendingJob, result.body.id, title);
-            window.__mediaPendingJob = null;
-            window.location = result.body.add_url;
-        }).catch(function () {
-            $btn.prop('disabled', false);
-            if (window.toastr) toastr.error('تعذّر حفظ الخصائص');
-        });
+        if (window.toastr) toastr.warning('انتظر اكتمال رفع هذا الملف قبل الحفظ.');
     });
 })();
 </script>

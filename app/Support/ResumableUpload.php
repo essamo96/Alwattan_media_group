@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
 
 /**
@@ -44,6 +45,45 @@ class ResumableUpload
     public static function parallelUploads(): int
     {
         return self::chunkBytes() >= 4 * 1048576 ? 3 : 2;
+    }
+
+    /**
+     * One request, one file: PHP has already stored the body, this only moves it
+     * into the private vault. No chunk loop and no second copy.
+     *
+     * @return array{0:int,1:array<string,mixed>}
+     */
+    public static function storeUploaded(?UploadedFile $file): array
+    {
+        @set_time_limit(0);
+        if (!$file) {
+            return [400, ['done' => false, 'message' => 'No file uploaded']];
+        }
+        if (!$file->isValid()) {
+            $tooLarge = in_array($file->getError(), [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true);
+
+            return [$tooLarge ? 413 : 400, ['done' => false, 'message' => $tooLarge ? 'File exceeds server limit' : 'No file uploaded']];
+        }
+
+        $originalName = trim(str_replace(["\r", "\n", "\0"], '', (string) $file->getClientOriginalName()));
+        $originalName = mb_substr($originalName, 0, 180);
+        $extension = strtolower($file->getClientOriginalExtension() ?: $file->guessExtension() ?: '');
+        $allowed = config('digital_media.allowed_extensions', []);
+        if (!in_array($extension, $allowed, true)) {
+            return [422, ['done' => false, 'message' => 'File type not allowed']];
+        }
+
+        $dir = storage_path('app/private/raw_media');
+        MediaUpload::ensureAbsoluteDirectory($dir, 0750);
+        $filename = 'media_' . now()->format('YmdHis') . '_' . Str::random(8) . '.' . $extension;
+        $file->move($dir, $filename);
+
+        return [200, [
+            'done' => true,
+            'path' => 'raw_media/' . $filename,
+            'filename' => $filename,
+            'original_name' => $originalName,
+        ]];
     }
 
     public static function iniBytes(string $key): int

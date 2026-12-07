@@ -59,6 +59,29 @@ class MediaChunkUploadController extends AdminController
     }
 
     /**
+     * Whole file in one request. Used by the add/edit screen so a single piece of
+     * content uploads directly instead of through the background tray.
+     */
+    public function direct(Request $request)
+    {
+        if ($request->hasSession() && $request->session()->isStarted()) {
+            $request->session()->save();
+        }
+        if (function_exists('session_write_close')) {
+            @session_write_close();
+        }
+        @set_time_limit(0);
+
+        try {
+            [$status, $body] = ResumableUpload::storeUploaded($request->file('file'));
+            return response()->json($body, $status);
+        } catch (\Throwable $e) {
+            report($e);
+            return response()->json(['done' => false, 'message' => 'تعذّر حفظ الملف على السيرفر'], 500);
+        }
+    }
+
+    /**
      * Server check (JSON) for "uploads / file manager stopped working": real write test in every
      * folder they write to (catches a full disk or exceeded file-count quota), PHP limits,
      * leftovers that take space, and the latest errors from the Laravel log.

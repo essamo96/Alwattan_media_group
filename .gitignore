@@ -25,6 +25,7 @@ public/public.zip
 !composer.lock
 .DS_Store
 .user.ini
+!/public/.user.ini
 /metronic_html_v8.1.8_demo1
 /metronic_html_v8.1.8_demo1/*
 /alwattan.ps.zip
