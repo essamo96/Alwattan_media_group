@@ -5,6 +5,12 @@ on:
     branches:
       - main
 
+# One deploy at a time. Overlapping FTP syncs write the same files together
+# and can leave an older copy of the upload code on the server.
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
 jobs:
   web-deploy:
     name: 🎉 Running Deployment Process
