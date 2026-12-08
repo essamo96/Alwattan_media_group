@@ -269,6 +269,26 @@ class ResumableUpload
                 return [200, ['done' => min(99, $percent), 'status' => true]];
             }
 
+            // The next part is appended straight into the growing file. Writing it
+            // to a .part and copying it again doubled the disk work on every chunk.
+            if ($chunkNumber === (int) $meta['next']) {
+                $source = $file->getRealPath();
+                if (!is_string($source) || !is_file($source)) {
+                    return [400, ['done' => false, 'message' => 'No file uploaded']];
+                }
+                if (empty($meta['extension'])) {
+                    $meta['extension'] = $extension;
+                    $meta['original_name'] = $originalName;
+                }
+                $error = self::appendBytes($dir, $source, $meta);
+                if ($error !== null) {
+                    return [500, ['done' => false, 'message' => $error]];
+                }
+                self::writeMeta($dir, $meta);
+
+                return self::appendAndMaybeFinish($dir, $chunkNumber, $totalChunks, $totalSize, $extension, $originalName);
+            }
+
             $partName = $chunkNumber . '.part';
             $partPath = $dir . DIRECTORY_SEPARATOR . $partName;
             if (is_file($partPath)) {
@@ -281,6 +301,61 @@ class ResumableUpload
             flock($lock, LOCK_UN);
             fclose($lock);
         }
+    }
+
+    /**
+     * Append one complete part onto building.bin. size and next advance only
+     * after the written byte count matches the part.
+     *
+     * @param array<string,mixed> $meta
+     */
+    private static function appendBytes(string $dir, string $source, array &$meta): ?string
+    {
+        $partSize = filesize($source);
+        if ($partSize === false) {
+            return 'تعذّر قراءة الجزء';
+        }
+
+        $building = $dir . DIRECTORY_SEPARATOR . 'building.bin';
+        if (is_file($building) && filesize($building) > (int) $meta['size']) {
+            $repair = fopen($building, 'c+');
+            if ($repair) {
+                ftruncate($repair, (int) $meta['size']);
+                fclose($repair);
+            }
+        }
+
+        $out = fopen($building, 'ab');
+        $in = fopen($source, 'rb');
+        if (!$out || !$in) {
+            if (is_resource($out)) {
+                fclose($out);
+            }
+            if (is_resource($in)) {
+                fclose($in);
+            }
+
+            return 'تعذّر تجميع الملف';
+        }
+        stream_copy_to_stream($in, $out);
+        fflush($out);
+        fclose($in);
+        fclose($out);
+        clearstatcache(true, $building);
+        $after = (int) filesize($building);
+        if ($after - (int) $meta['size'] !== (int) $partSize) {
+            $fix = fopen($building, 'c+');
+            if ($fix) {
+                ftruncate($fix, (int) $meta['size']);
+                fclose($fix);
+            }
+
+            return 'تعذّر كتابة جزء من الملف';
+        }
+        $meta['size'] = $after;
+        $meta['next'] = (int) $meta['next'] + 1;
+
+        return null;
     }
 
     /**
@@ -311,46 +386,13 @@ class ResumableUpload
             @unlink($partPath);
         }
 
-        $building = $dir . DIRECTORY_SEPARATOR . 'building.bin';
-        if (is_file($building) && filesize($building) > (int) $meta['size']) {
-            $repair = fopen($building, 'c+');
-            if ($repair) {
-                ftruncate($repair, (int) $meta['size']);
-                fclose($repair);
-            }
-        }
-
         @set_time_limit(0);
         while ((int) $meta['next'] <= $totalChunks && is_file($dir . DIRECTORY_SEPARATOR . $meta['next'] . '.part')) {
             $part = $dir . DIRECTORY_SEPARATOR . $meta['next'] . '.part';
-            $partSize = filesize($part);
-            $out = fopen($building, 'ab');
-            $in = fopen($part, 'rb');
-            if (!$out || !$in) {
-                if (is_resource($out)) {
-                    fclose($out);
-                }
-                if (is_resource($in)) {
-                    fclose($in);
-                }
-                return [500, ['done' => false, 'message' => 'تعذّر تجميع الملف']];
+            $error = self::appendBytes($dir, $part, $meta);
+            if ($error !== null) {
+                return [500, ['done' => false, 'message' => $error]];
             }
-            stream_copy_to_stream($in, $out);
-            fflush($out);
-            fclose($in);
-            fclose($out);
-            clearstatcache(true, $building);
-            $after = (int) filesize($building);
-            if ($after - (int) $meta['size'] !== (int) $partSize) {
-                $fix = fopen($building, 'c+');
-                if ($fix) {
-                    ftruncate($fix, (int) $meta['size']);
-                    fclose($fix);
-                }
-                return [500, ['done' => false, 'message' => 'تعذّر كتابة جزء من الملف']];
-            }
-            $meta['size'] = $after;
-            $meta['next'] = (int) $meta['next'] + 1;
             self::writeMeta($dir, $meta);
             @unlink($part);
         }
@@ -371,6 +413,7 @@ class ResumableUpload
             self::writeMeta($dir, $meta);
         }
 
+        $building = $dir . DIRECTORY_SEPARATOR . 'building.bin';
         $final = storage_path('app/private/' . $meta['relative']);
         MediaUpload::ensureAbsoluteDirectory(dirname($final), 0750);
         if (!is_file($final)) {
