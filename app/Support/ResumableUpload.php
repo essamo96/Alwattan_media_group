@@ -521,25 +521,30 @@ class ResumableUpload
             return;
         }
         $before = time() - 48 * 3600;
+        $deadline = microtime(true) + 0.2;
         $removed = 0;
         foreach (new \DirectoryIterator($root) as $entry) {
-            if ($entry->isDot() || $entry->getMTime() >= $before) {
+            if (microtime(true) >= $deadline || $removed >= 30) {
+                break;
+            }
+            if ($entry->isDot() || $entry->getFilename() === '.sweep' || $entry->getMTime() >= $before) {
                 continue;
             }
             $path = $entry->getPathname();
             if ($entry->isDir()) {
-                self::deleteTree($path);
+                self::deleteTree($path, $deadline);
             } else {
                 @unlink($path);
             }
-            if (++$removed >= 30) {
-                break;
-            }
+            $removed++;
         }
     }
 
-    private static function deleteTree(string $dir): void
+    private static function deleteTree(string $dir, float $deadline): void
     {
+        if (microtime(true) >= $deadline) {
+            return;
+        }
         if (!is_dir($dir)) {
             @unlink($dir);
             return;
@@ -549,12 +554,15 @@ class ResumableUpload
             return;
         }
         foreach ($items as $item) {
+            if (microtime(true) >= $deadline) {
+                return;
+            }
             if ($item === '.' || $item === '..') {
                 continue;
             }
             $path = $dir . DIRECTORY_SEPARATOR . $item;
             if (is_dir($path)) {
-                self::deleteTree($path);
+                self::deleteTree($path, $deadline);
             } else {
                 @unlink($path);
             }
