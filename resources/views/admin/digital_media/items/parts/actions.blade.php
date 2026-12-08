@@ -1,5 +1,9 @@
+<div class="d-flex justify-content-end gap-2">
+    <button type="button" class="btn btn-sm btn-light-primary media-copy" title="نسخ العنوان والوصف ورابط المعاينة"
+        data-copy="{{ json_encode($copy, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP) }}">
+        نسخ
+    </button>
 @if(auth()->user()->can('admin.digital_media_items.edit') || auth()->user()->can('admin.digital_media_items.delete'))
-<div class="d-flex">
     <a href="#" class="btn btn-sm btn-light btn-active-light-primary" data-kt-menu-trigger="click" data-kt-menu-placement="bottom-end">
         أدوات
         <i class="ki-duotone ki-down fs-5 ms-1"></i>
@@ -20,5 +24,5 @@
         </div>
         @endcan
     </div>
-</div>
 @endif
+</div>

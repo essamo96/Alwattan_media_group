@@ -126,7 +126,18 @@ class MediaItemsController extends AdminController
         });
 
         $datatable->addColumn('actions', function ($row) {
-            return view('admin.digital_media.items.parts.actions', ['id' => $row->id])->render();
+            $description = trim(html_entity_decode(strip_tags((string) $row->description_ar), ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            $base = \Mcamara\LaravelLocalization\Facades\LaravelLocalization::getLocalizedURL('ar', route('digital_media.public'));
+            $url = $base . (str_contains($base, '?') ? '&' : '?') . 'media=' . $row->id;
+
+            return view('admin.digital_media.items.parts.actions', [
+                'id' => $row->id,
+                'copy' => [
+                    'title' => (string) ($row->title_ar ?: ''),
+                    'description' => $description,
+                    'url' => $url,
+                ],
+            ])->render();
         });
 
         $datatable->rawColumns(['title_ar', 'subtitle', 'status', 'thumbnail', 'sort_handle', 'ordering', 'actions']);
