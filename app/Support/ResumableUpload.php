@@ -44,9 +44,9 @@ class ResumableUpload
 
     public static function parallelUploads(): int
     {
-        // Two streams fill a slow, high-latency line. Four large parts were
-        // slower because they stalled and retried.
-        return 2;
+        // One stream. Two at once split a capped line and each ran slower
+        // (about 385 KB/s alone, about 197 and 114 KB/s together).
+        return 1;
     }
 
     /**
