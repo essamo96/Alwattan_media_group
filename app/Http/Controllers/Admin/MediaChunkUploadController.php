@@ -35,6 +35,9 @@ class MediaChunkUploadController extends AdminController
         // than a page load. PHP locks the session for the whole request, so opening the
         // add page in the same browser waits until nginx returns 504. Auth is already done.
         $this->releaseSession($request);
+        if ((int) $request->input('resumableChunkNumber', 0) === 1) {
+            ResumableUpload::scheduleStaleSweep();
+        }
 
         // Parallel chunks create the same folder at once. On the losing request PHP warns
         // "mkdir(): File exists" and Laravel turns that warning into an exception, which

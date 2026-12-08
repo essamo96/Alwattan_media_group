@@ -228,10 +228,6 @@ class ResumableUpload
             return [422, ['done' => false, 'message' => 'Incomplete chunk']];
         }
 
-        if ($chunkNumber === 1) {
-            self::clearStale();
-        }
-
         $dir = self::root() . DIRECTORY_SEPARATOR . $identifier;
         MediaUpload::ensureAbsoluteDirectory($dir, 0750);
 
@@ -495,6 +491,27 @@ class ResumableUpload
             }
             @unlink($item);
         }
+    }
+
+    /**
+     * Old partials are removed after the response, and at most once an hour.
+     * Doing it inside the first chunk made that request wait on disk deletes.
+     */
+    public static function scheduleStaleSweep(): void
+    {
+        $root = self::root();
+        if (!is_dir($root)) {
+            return;
+        }
+        $stamp = $root . DIRECTORY_SEPARATOR . '.sweep';
+        $last = is_file($stamp) ? (int) @filemtime($stamp) : 0;
+        if ($last > time() - 3600) {
+            return;
+        }
+        @touch($stamp);
+        app()->terminating(function () {
+            self::clearStale();
+        });
     }
 
     private static function clearStale(): void
