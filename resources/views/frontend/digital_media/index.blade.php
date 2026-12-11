@@ -78,7 +78,7 @@
         </div>
 
         <div class="mt-5">
-            {{ $items->withQueryString()->onEachSide(1)->links('frontend.digital_media.partials.pagination') }}
+            {{ $items->appends(request()->except(['media', 'page']))->onEachSide(1)->links('frontend.digital_media.partials.pagination') }}
         </div>
     </div>
 </section>
